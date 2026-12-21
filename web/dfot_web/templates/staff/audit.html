@@ -1,5 +1,7 @@
 {% extends "staff/base.html" %}
 {% block content %}
+<h1>Financial statements</h1><p class="meta">All entries to date. No depreciation or tax. Not audited accounts.</p>
+{% for name, rows in books.items() %}<h2>{{ name }}</h2><table><tbody>{% for label, v in rows %}<tr><th>{{ label }}</th><td>{{ "{:,.2f}".format(v / 100) }}</td><td><meter min="0" max="{{ rows|map(attribute=1)|map('abs')|max or 1 }}" value="{{ v|abs }}"></meter></td></tr>{% endfor %}</tbody></table>{% endfor %}
 <h1>Audit log</h1><p class="meta">Who did what. No personal text is recorded here.</p>
 <table><thead><tr><th>Time (UTC)</th><th>Person ID</th><th>Action</th><th>Target</th><th>OK</th></tr></thead><tbody>
 {% for i in items %}<tr><td>{{ i.at }}</td><td>{{ i.actor or '' }}</td><td>{{ i.action }}</td><td>{{ i.target }}</td><td>{{ 'yes' if i.ok else 'no' }}</td></tr>{% endfor %}</tbody></table>

@@ -28,6 +28,9 @@ MESSAGES = {"submitted": "Story sent to the review queue.", "draft": "Draft save
 COOKIE = "dfot_staff"
 
 
+from .extras import add_staff
+
+
 def make_staff(core, csrf, secure, login_limiter, roles, tz):
     bp = Blueprint("staff", __name__, url_prefix="/staff")
 
@@ -120,13 +123,15 @@ def make_staff(core, csrf, secure, login_limiter, roles, tz):
             fields = {k: f.get(k, "") for k in ("headline", "section", "author", "abstract", "location", "body", "source")}
             fields.update(recorded=recorded, lang=f.get("lang", "en") or "en")
             try:
-                core.submit(g.token, fields, draft=f.get("action") == "draft")
-                return back("draft" if f.get("action") == "draft" else "submitted")
+                slug = core.submit(g.token, fields, draft=f.get("action") == "draft")
+                return redirect(f"/staff/article/{slug}/extras")
             except Rejected as e:
                 if e.status in (401, 403):
                     raise
                 error = str(e)
         return render_template("staff/article_form.html", error=error, f=request.form)
+
+    add_staff(bp, signed_in, core)
 
     @bp.route("/payload", methods=["GET", "POST"])
     @signed_in

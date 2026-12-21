@@ -1,0 +1,55 @@
+"""Pages for images, polls and URL import. No scripts: the full-screen view is plain CSS."""
+import base64
+from flask import Response, g, redirect, render_template, request
+from .core_client import Rejected
+
+def add_public(bp, core):
+    @bp.get("/media/<slug>/<mid>")
+    def media(slug, mid):
+        m = core._json("GET", f"/v1/public/media/{slug}/{mid}")
+        return Response(base64.b64decode(m["data"]), mimetype=m["mime"], headers={"Cache-Control": "public, max-age=300"})
+
+    @bp.get("/a/<slug>/poll")
+    def results(slug):
+        return render_template("public/poll.html", slug=slug, poll=core._json("GET", f"/v1/public/extras/{slug}")["poll"])
+
+    @bp.post("/a/<slug>/poll")
+    def vote(slug):
+        choice = request.form.get("choice", "")
+        if choice.isdigit():
+            core._json("POST", f"/v1/public/vote/{slug}", {"choice": int(choice), "ip": request.remote_addr})
+        return redirect(f"/a/{slug}/poll", 303)
+
+def add_staff(bp, signed_in, core):
+    @bp.route("/import", methods=["GET", "POST"])
+    @signed_in
+    def import_url():
+        error = None
+        if request.method == "POST":
+            try:
+                f = core._json("POST", "/v1/staff/import", {"url": request.form.get("url", "")}, token=g.token)
+                return render_template("staff/article_form.html", error=None, f=f)
+            except Rejected as e:
+                if e.status in (401, 403):
+                    raise
+                error = str(e)
+        return render_template("staff/import.html", error=error)
+
+    @bp.route("/article/<slug>/extras", methods=["GET", "POST"])
+    @signed_in
+    def extras(slug):
+        path, error = f"/v1/staff/extras/{slug}", None
+        if request.method == "POST":
+            f = request.form
+            photo = request.files.get("photo")
+            data = {"question": f.get("question", ""), "options": f.get("options", "").splitlines(),
+                    "caption": f.get("caption", ""), "remove": f.get("remove", ""),
+                    "data": base64.b64encode(photo.read(600_001)).decode() if photo and photo.filename else ""}
+            try:
+                core._json("POST", path, data, token=g.token)
+                return redirect(f"/staff/article/{slug}/extras")
+            except Rejected as e:
+                if e.status in (401, 403):
+                    raise
+                error = str(e)
+        return render_template("staff/extras.html", slug=slug, x=core._json("GET", path, token=g.token), error=error)

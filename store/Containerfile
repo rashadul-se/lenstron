@@ -1,0 +1,21 @@
+# dFoT store service on Fedora. Build from the repository root (the shared library is copied in):
+#   podman build -f store/Containerfile -t dfot-store .
+ARG FEDORA_VERSION=44
+FROM registry.fedoraproject.org/fedora:${FEDORA_VERSION}
+LABEL org.opencontainers.image.title="dFoT store" org.opencontainers.image.description="Daily Flaws of Tomorrow: store service"
+
+# Fedora's own signed packages, patched by the distribution (no pip, no compiler in the image).
+RUN dnf -y --setopt=install_weak_deps=False --setopt=tsflags=nodocs install python3 python3-flask python3-numpy python3-cryptography python3-defusedxml python3-requests python3-gunicorn util-linux \
+ && dnf clean all && rm -rf /var/cache/dnf /var/log/dnf*
+
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/app
+WORKDIR /app
+COPY common/dfot_common /app/dfot_common
+COPY store/dfot_store /app/dfot_store
+COPY store/entrypoint.sh /app/entrypoint.sh
+RUN chmod 0755 /app/entrypoint.sh && mkdir -p /data && chown 10001:0 /data && chmod 0770 /data
+ENV STORE_DB=/data/dfot.sqlite3
+# This image starts as root only to fix the data disk permissions, then the entrypoint drops to user 10001.
+# hadolint ignore=DL3002
+ENTRYPOINT ["/app/entrypoint.sh"]
+EXPOSE 8001

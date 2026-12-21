@@ -1,0 +1,47 @@
+# Business-rules tier. Stateless: scale it freely.
+apiVersion: v1
+kind: Service
+metadata: {name: dfot-core, namespace: dfot}
+spec:
+  selector: {app: dfot-core}
+  ports: [{name: http, port: 8002, targetPort: 8002}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: dfot-core, namespace: dfot}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: dfot-core}}
+  template:
+    metadata:
+      labels: {app: dfot-core, tier: app}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: core
+          image: dfot:latest
+          imagePullPolicy: IfNotPresent
+          ports: [{containerPort: 8002}]
+          env:
+            - {name: ROLE, value: core}
+            - {name: STORE_HOSTPORT, value: "dfot-store:8001"}
+            - {name: SERVICE_SECRET, valueFrom: {secretKeyRef: {name: dfot-secrets, key: SERVICE_SECRET}}}
+            - {name: SESSION_SECRET, valueFrom: {secretKeyRef: {name: dfot-secrets, key: SESSION_SECRET}}}
+            - {name: BOOTSTRAP_ADMIN_EMAIL, valueFrom: {secretKeyRef: {name: dfot-secrets, key: BOOTSTRAP_ADMIN_EMAIL, optional: true}}}
+            - {name: BOOTSTRAP_ADMIN_PASSWORD, valueFrom: {secretKeyRef: {name: dfot-secrets, key: BOOTSTRAP_ADMIN_PASSWORD, optional: true}}}
+          readinessProbe: {httpGet: {path: /healthz, port: 8002}, periodSeconds: 5, failureThreshold: 6}
+          livenessProbe: {httpGet: {path: /healthz, port: 8002}, initialDelaySeconds: 20, periodSeconds: 15}
+          resources:
+            requests: {cpu: 100m, memory: 160Mi}
+            limits: {memory: 384Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes:
+        - {name: tmp, emptyDir: {}}

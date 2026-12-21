@@ -1,0 +1,8 @@
+# kubectl apply -k k8s/      (create the secret first: sh k8s/make-secret.sh)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: dfot
+resources: [namespace.yaml, store.yaml, core.yaml, web.yaml, networkpolicy.yaml, ingress.yaml]
+# Pushed your images to a registry? Point at them here, for example:
+# images:
+#   - {name: dfot, newName: ghcr.io/YOU/dfot, newTag: "1"}

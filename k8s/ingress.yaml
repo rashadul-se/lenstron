@@ -1,0 +1,11 @@
+# Edit the host and the ingress class for your cluster (k3s ships Traefik: use `traefik`; otherwise often `nginx`).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: dfot-web, namespace: dfot}
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: news.example.com
+      http:
+        paths:
+          - {path: /, pathType: Prefix, backend: {service: {name: dfot-web, port: {number: 80}}}}

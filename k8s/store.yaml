@@ -1,0 +1,55 @@
+# Database tier. ONE replica with its own volume: SQLite has a single writer.
+apiVersion: v1
+kind: Service
+metadata: {name: dfot-store, namespace: dfot}
+spec:
+  clusterIP: None                 # headless, for the StatefulSet; resolves to the pod
+  selector: {app: dfot-store}
+  ports: [{name: http, port: 8001, targetPort: 8001}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: dfot-store, namespace: dfot}
+spec:
+  serviceName: dfot-store
+  replicas: 1
+  selector: {matchLabels: {app: dfot-store}}
+  template:
+    metadata:
+      labels: {app: dfot-store, tier: data}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001                # makes the volume writable for the unprivileged user
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: store
+          image: dfot:latest
+          imagePullPolicy: IfNotPresent
+          ports: [{containerPort: 8001}]
+          env:
+            - {name: ROLE, value: store}
+            - {name: STORE_DB, value: /data/dfot.sqlite3}
+            - {name: SERVICE_SECRET, valueFrom: {secretKeyRef: {name: dfot-secrets, key: SERVICE_SECRET}}}
+            - {name: STORE_KEY, valueFrom: {secretKeyRef: {name: dfot-secrets, key: STORE_KEY}}}
+          readinessProbe: {httpGet: {path: /healthz, port: 8001}, periodSeconds: 5, failureThreshold: 6}
+          livenessProbe: {httpGet: {path: /healthz, port: 8001}, initialDelaySeconds: 20, periodSeconds: 15}
+          resources:
+            requests: {cpu: 100m, memory: 192Mi}
+            limits: {memory: 384Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 1Gi}}

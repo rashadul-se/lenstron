@@ -1,0 +1,37 @@
+# The cluster version of compose's three networks: everything is closed, then each tier opens one door to the tier above.
+# (Needs a network plugin that enforces NetworkPolicy, such as Calico or Cilium; k3s does by default.)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny-ingress, namespace: dfot}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: store-from-core, namespace: dfot}
+spec:
+  podSelector: {matchLabels: {app: dfot-store}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: dfot-core}}}]
+      ports: [{port: 8001}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: core-from-web, namespace: dfot}
+spec:
+  podSelector: {matchLabels: {app: dfot-core}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: dfot-web}}}]
+      ports: [{port: 8002}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: web-from-anywhere, namespace: dfot}
+spec:
+  podSelector: {matchLabels: {app: dfot-web}}
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [{port: 8080}]

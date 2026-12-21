@@ -1,0 +1,31 @@
+# The FREE-TIER layout: the same image with ROLE=all, so all three tiers run in ONE container, exactly as on Render's free plan.
+#   python scripts/gen_secrets.py && podman compose -f compose.free.yaml up --build     (http://localhost:8080)
+# The database lives in a RAM disk (like Render's wiped filesystem); persist.py backs it up to the "backup" volume, the local
+# stand-in for the S3 bucket. Stop and start again: your stories come back.
+services:
+  dfot:
+    build: {context: ., dockerfile: Dockerfile}
+    image: dfot:latest
+    env_file: .env                         # needs APP_SECRET (written by scripts/gen_secrets.py)
+    environment:
+      ROLE: all
+      PORT: "10000"
+      BACKUP_DIR: /backup
+      BACKUP_INTERVAL: "10"
+    ports: ["8080:10000"]
+    volumes: [backup:/backup]
+    tmpfs: ["/app/data:mode=1777", "/tmp"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    mem_limit: 512m                        # the free plan's memory
+    stop_grace_period: 30s                 # time for the final backup on shutdown
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:10000/healthz', timeout=3)"]
+      interval: 15s
+      timeout: 4s
+      retries: 6
+      start_period: 40s
+volumes:
+  backup: {}

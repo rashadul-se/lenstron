@@ -1,38 +1,57 @@
-# Local run with Podman or Docker:  python scripts/gen_secrets.py && podman compose up --build
-# Three networks keep the layers apart: the web tier cannot reach the data tier, and only the web tier is published.
+# The three tiers as three containers, all started from the SAME image (see Dockerfile); ROLE picks the tier.
+#   python scripts/gen_secrets.py && podman compose up --build        (UI: http://localhost:8080, staff: /staff)
+# Three networks keep the layers apart: the UI cannot reach the database, and only the UI is published.
+x-image: &image
+  build: {context: ., dockerfile: Dockerfile}
+  image: dfot:latest
+
+x-hardening: &hardening
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  pids_limit: 256
+
+x-probe: &probe
+  interval: 10s
+  timeout: 4s
+  retries: 6
+  start_period: 20s
+
 services:
-  store:
-    build: {context: ., dockerfile: store/Containerfile}
+  store:                                  # database tier
+    <<: [*image, *hardening]
     env_file: .env
-    environment: {STORE_DB: /data/dfot.sqlite3}
+    environment: {ROLE: store, STORE_DB: /data/dfot.sqlite3}
     volumes: [store-data:/data]
     networks: [data]
-    read_only: true
-    tmpfs: [/tmp]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE]
-  core:
-    build: {context: ., dockerfile: core/Containerfile}
+    mem_limit: 384m
+    healthcheck:
+      <<: *probe
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/healthz', timeout=3)"]
+  core:                                   # business-rules tier
+    <<: [*image, *hardening]
     env_file: .env
-    environment: {STORE_HOSTPORT: "store:8001"}
-    depends_on: [store]
+    environment: {ROLE: core, STORE_HOSTPORT: "store:8001"}
+    depends_on: {store: {condition: service_healthy}}
     networks: [data, app]
-    read_only: true
-    tmpfs: [/tmp]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-  web:
-    build: {context: ., dockerfile: web/Containerfile}
+    mem_limit: 384m
+    healthcheck:
+      <<: *probe
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/healthz', timeout=3)"]
+  web:                                    # UI tier: the only published port
+    <<: [*image, *hardening]
     env_file: .env
-    environment: {CORE_HOSTPORT: "core:8002"}
-    depends_on: [core]
+    environment: {ROLE: web, CORE_HOSTPORT: "core:8002"}
+    depends_on: {core: {condition: service_healthy}}
     ports: ["8080:8080"]
     networks: [app, edge]
-    read_only: true
-    tmpfs: [/tmp]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    healthcheck:
+      <<: *probe
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3)"]
+
 networks:
   data: {internal: true}
   app: {internal: true}

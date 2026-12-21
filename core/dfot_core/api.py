@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
+import time
 from functools import wraps
 
 from flask import Flask, g, jsonify, request
@@ -24,6 +26,34 @@ def _err(message: str, code: int = 400):
     return jsonify(error=message), code
 
 
+def _bootstrap_admin(auth: AuthService, email: str, password: str, attempts: int = 60, pause: float = 3.0) -> None:
+    """Creates the first administrator. The store may still be starting (containers start in any order), so a failed try is
+    repeated in the background instead of being given up on; the service itself starts at once."""
+    def attempt() -> bool:
+        try:
+            if auth.bootstrap_admin(email, password):
+                log.warning("first administrator created: remove BOOTSTRAP_ADMIN_* from the environment now")
+            return True
+        except PolicyError as e:                      # a bad email or password will not fix itself
+            log.error("could not create the first administrator: %s", type(e).__name__)
+            return True
+        except (StoreError, UpstreamError) as e:
+            log.warning("store not ready for the first administrator yet: %s", type(e).__name__)
+            return False
+
+    if attempt():
+        return
+
+    def retry() -> None:
+        for _ in range(attempts):
+            time.sleep(pause)
+            if attempt():
+                return
+        log.error("gave up creating the first administrator after %d tries", attempts)
+
+    threading.Thread(target=retry, name="bootstrap-admin", daemon=True).start()
+
+
 def create_app(store_client: SignedClient | None = None, service_secret: str | None = None, session_secret: str | None = None) -> Flask:
     setup("core")
     app = Flask("dfot_core")
@@ -37,11 +67,7 @@ def create_app(store_client: SignedClient | None = None, service_secret: str | N
     app.extensions["core"] = {"auth": auth, "news": news, "store": store}
     admin_email, admin_pw = os.getenv("BOOTSTRAP_ADMIN_EMAIL"), os.getenv("BOOTSTRAP_ADMIN_PASSWORD")
     if admin_email and admin_pw:
-        try:
-            if auth.bootstrap_admin(admin_email, admin_pw):
-                log.warning("first administrator created: remove BOOTSTRAP_ADMIN_* from the environment now")
-        except (PolicyError, StoreError, UpstreamError) as e:
-            log.error("could not create the first administrator: %s", type(e).__name__)
+        _bootstrap_admin(auth, admin_email, admin_pw)
 
     @app.before_request
     def _service_auth():

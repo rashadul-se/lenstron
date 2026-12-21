@@ -1,0 +1,21 @@
+# dFoT "all-in-one" image for ONE free Render Web Service: store, core and web run side by side in a single container.
+# Build from the repository root:  podman build -f free/Containerfile -t dfot-free .
+ARG FEDORA_VERSION=44
+FROM registry.fedoraproject.org/fedora:${FEDORA_VERSION}
+LABEL org.opencontainers.image.title="dFoT all-in-one (free tier)"
+
+RUN dnf -y --setopt=install_weak_deps=False --setopt=tsflags=nodocs install python3 python3-flask python3-jinja2 python3-numpy python3-cryptography python3-defusedxml python3-requests python3-gunicorn \
+ && dnf clean all && rm -rf /var/cache/dnf /var/log/dnf*
+
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/app
+WORKDIR /app
+COPY common/dfot_common /app/dfot_common
+COPY store/dfot_store /app/dfot_store
+COPY core/dfot_core /app/dfot_core
+COPY web/dfot_web /app/dfot_web
+COPY free/start.sh /app/start.sh
+# Free instances have no persistent disk: this folder is wiped on every restart, redeploy and wake-up from sleep.
+RUN chmod 0755 /app/start.sh && mkdir -p /app/data && chown 10001:0 /app/data && chmod 0770 /app/data
+USER 10001
+CMD ["/app/start.sh"]
+EXPOSE 10000

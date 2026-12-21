@@ -8,6 +8,7 @@ def register(app, db, vault):
         c.execute("CREATE TABLE IF NOT EXISTS media(id TEXT PRIMARY KEY, slug TEXT NOT NULL, mime TEXT, caption BLOB, data BLOB)")
         c.execute("CREATE TABLE IF NOT EXISTS ballots(slug TEXT, voter TEXT, choice INTEGER, PRIMARY KEY(slug, voter))")
         c.execute("CREATE TABLE IF NOT EXISTS ledger(id INTEGER PRIMARY KEY, at TEXT DEFAULT CURRENT_DATE, slug TEXT, kind TEXT, amount INTEGER, note BLOB)")
+        c.execute("CREATE TABLE IF NOT EXISTS meta(kind TEXT, slug TEXT, data BLOB, PRIMARY KEY(kind, slug))")
     seal = lambda b, k: vault.seal("doc", b, k)
     unseal = lambda b, k: vault.open("doc", b, k)
 
@@ -57,3 +58,20 @@ def register(app, db, vault):
             return jsonify(ok=True)
         return jsonify(items=[{**dict(r), "note": unseal(r["note"], "ledger").decode()}
                               for r in db.query("SELECT * FROM ledger ORDER BY id DESC")])
+
+    @app.route("/v1/meta/<kind>", methods=["GET", "POST"])
+    def meta(kind):
+        read = lambda slug, blob: json.loads(unseal(blob, f"meta:{kind}:{slug}"))
+        if request.method == "GET":
+            return jsonify({r["slug"]: read(r["slug"], r["data"]) for r in db.query("SELECT slug, data FROM meta WHERE kind=?", (kind,))})
+        d = request.get_json(force=True)
+        slug = d["slug"]
+        with db.transaction() as c:          # status check and ledger entry succeed or fail together
+            row = c.execute("SELECT data FROM meta WHERE kind=? AND slug=?", (kind, slug)).fetchone()
+            if "expect" in d and (read(slug, row[0]).get("status") if row else None) not in d["expect"]:
+                return jsonify(error="already changed"), 409
+            c.execute("INSERT OR REPLACE INTO meta VALUES(?,?,?)", (kind, slug, seal(json.dumps(d["data"]).encode(), f"meta:{kind}:{slug}")))
+            if d.get("ledger"):
+                e = d["ledger"]
+                c.execute("INSERT INTO ledger(slug,kind,amount,note) VALUES(?,?,?,?)", (slug, e["kind"], e["amount"], seal(e["note"].encode(), "ledger")))
+        return jsonify(ok=True)

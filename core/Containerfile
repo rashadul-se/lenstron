@@ -1,0 +1,17 @@
+# dFoT core service on Fedora. Build from the repository root (the shared library is copied in):
+#   podman build -f core/Containerfile -t dfot-core .
+ARG FEDORA_VERSION=44
+FROM registry.fedoraproject.org/fedora:${FEDORA_VERSION}
+LABEL org.opencontainers.image.title="dFoT core" org.opencontainers.image.description="Daily Flaws of Tomorrow: core service"
+
+# Fedora's own signed packages, patched by the distribution (no pip, no compiler in the image).
+RUN dnf -y --setopt=install_weak_deps=False --setopt=tsflags=nodocs install python3 python3-flask python3-numpy python3-cryptography python3-defusedxml python3-requests python3-gunicorn \
+ && dnf clean all && rm -rf /var/cache/dnf /var/log/dnf*
+
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/app
+WORKDIR /app
+COPY common/dfot_common /app/dfot_common
+COPY core/dfot_core /app/dfot_core
+USER 10001
+CMD ["sh", "-c", "exec gunicorn --bind 0.0.0.0:${PORT:-8002} --workers 2 --threads 16 --timeout 30 --access-logfile - 'dfot_core:create_app()'"]
+EXPOSE 8002

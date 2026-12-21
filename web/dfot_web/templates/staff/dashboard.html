@@ -1,0 +1,13 @@
+{% extends "staff/base.html" %}
+{% block content %}
+<h1>Newsroom</h1>{% if m %}<p class="ok" role="status">{{ m }}</p>{% endif %}
+{% if stats %}<section class="stats"><h2>System</h2><dl class="facts">
+<dt>Published</dt><dd>{{ stats.articles.get('published', 0) }}</dd><dt>In review</dt><dd>{{ stats.articles.get('review', 0) }}</dd><dt>Drafts</dt><dd>{{ stats.articles.get('draft', 0) }}</dd>
+<dt>Users</dt><dd>{{ stats.users.values()|sum }}</dd><dt>Vectors indexed</dt><dd>{{ stats.vectors }}</dd><dt>Database size</dt><dd>{{ (stats.db_bytes / 1048576)|round(1) }} MB</dd></dl></section>{% endif %}
+<h2>Waiting for you</h2>
+<table><thead><tr><th>Headline</th><th>Section</th><th>Status</th><th>Words</th><th></th></tr></thead><tbody>
+{% for i in queue %}<tr><td><a href="/staff/article/{{ i.slug }}">{{ i.title }}</a></td><td>{{ i.section }}</td><td>{{ i.status }}</td><td>{{ i.words }}</td>
+<td>{% if i.status == 'draft' %}<form method="post" action="/staff/article/{{ i.slug }}/review"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button>Send to review</button></form>
+{% else %}<form method="post" action="/staff/article/{{ i.slug }}/published"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button>Publish</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="5">Nothing is waiting.</td></tr>{% endfor %}</tbody></table>
+{% endblock %}

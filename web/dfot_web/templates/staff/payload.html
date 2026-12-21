@@ -1,0 +1,8 @@
+{% extends "staff/base.html" %}
+{% block content %}
+<h1>XML payload</h1><p>Paste a <code>&lt;submission&gt;</code> document. The same payload can be sent by other systems to <code>POST /v1/staff/articles</code> with <code>Content-Type: application/xml</code>. DTDs and entities are refused.</p>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="/staff/payload" class="wide"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<textarea name="xml" rows="20" spellcheck="false" aria-label="Submission XML">{{ xml }}</textarea>
+<button name="action" value="review">Send for review</button> <button name="action" value="draft" class="secondary">Save draft</button></form>
+{% endblock %}

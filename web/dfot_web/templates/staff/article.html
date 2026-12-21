@@ -1,0 +1,9 @@
+{% extends "staff/base.html" %}
+{% block content %}
+<h1>{{ a.headline }}</h1><p class="meta">{{ a.section }} · {{ a.author or 'no byline' }} · status <strong>{{ a.status }}</strong>{% if a.location %} · {{ a.location }}{% endif %}</p>
+{% for p in a.paragraphs %}<p>{{ p }}</p>{% endfor %}
+<div class="actions">
+{% for step, label in (('review','Send to review'),('published','Publish'),('archived','Archive'),('draft','Back to draft')) %}{% if step != a.status %}
+<form method="post" action="/staff/article/{{ a.slug }}/{{ step }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button>{{ label }}</button></form>{% endif %}{% endfor %}</div>
+<details><summary>Stored XML document</summary><pre>{{ a.xml }}</pre></details>
+{% endblock %}

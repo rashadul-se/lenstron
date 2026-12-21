@@ -72,3 +72,25 @@ def add_staff(bp, signed_in, core):
     @signed_in
     def analytics():
         return render_template("staff/analytics.html", x=core._json("GET", "/v1/staff/insights", token=g.token))
+
+    @bp.route("/article/<slug>/stream", methods=["GET", "POST"])
+    @signed_in
+    def stream(slug):
+        path = f"/v1/staff/stream/{slug}"
+        if request.method == "POST":
+            core._json("POST", path, {"choice": request.form.get("choice")}, token=g.token)
+            return redirect(f"/staff/article/{slug}/stream?saved=1")
+        return render_template("staff/stream.html", slug=slug, x=core._json("GET", path, token=g.token))
+
+    @bp.route("/payouts", methods=["GET", "POST"])
+    @signed_in
+    def payouts():
+        if request.method == "POST":
+            f = request.form
+            try:
+                amount = int(Decimal(f.get("amount") or "0") * 100)
+            except (ArithmeticError, ValueError):
+                amount = 0
+            core._json("POST", "/v1/staff/payouts", {"slug": f.get("slug"), "step": f.get("step"), "amount": amount}, token=g.token)
+            return redirect("/staff/payouts")
+        return render_template("staff/payouts.html", x=core._json("GET", "/v1/staff/payouts", token=g.token))

@@ -46,8 +46,9 @@ def register(app, client, store, news, staff):
             old = claims.get(slug)
             if step == "claim":
                 amount = d.get("amount")
-                if slug not in stories or owner(slug) not in (None, me):
-                    raise PolicyError("you can claim only your own published story")
+                holder = owner(slug) if store.get_article(slug) else 0
+                if holder != me and not (holder is None and slug in stories):
+                    raise PolicyError("you can claim only your own story")
                 if not isinstance(amount, int) or not 0 < amount < 10**13:
                     raise PolicyError("enter an amount above zero")
                 call("POST", "/v1/meta/payout", {"slug": slug, "expect": [None, "rejected"],
@@ -60,6 +61,8 @@ def register(app, client, store, news, staff):
                 if old["uid"] == me and g.actor["role"] != "admin":
                     raise PermissionError("someone else must handle your own claim")
                 before, after, kind = moves[step]
+                if step == "approve" and (store.get_article(slug) or {}).get("status") != "published":
+                    raise PolicyError("publish the story before approving its payout")
                 body = {"slug": slug, "expect": [before], "data": {**old, "status": after}}
                 if kind:
                     body["ledger"] = {"kind": kind, "amount": old["amount"], "note": f"Payout to {old['name']}"}
@@ -69,5 +72,5 @@ def register(app, client, store, news, staff):
         for slug in {**stories, **claims}:
             claim = claims.get(slug)
             if editor and claim or claim and claim["uid"] == me or slug in stories and owner(slug) in (None, me):
-                rows.append({"slug": slug, "title": stories.get(slug, slug), "claim": claim})
+                rows.append({"slug": slug, "title": stories.get(slug, slug), "claim": claim, "published": slug in stories or (store.get_article(slug) or {}).get("status") == "published"})
         return jsonify(rows=rows, editor=editor)

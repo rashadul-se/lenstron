@@ -1,0 +1,83 @@
+<article slug="floods-hit-the-delta-as-rivers-rise-1a2b3c" section="National" status="published" lang="en" version="1">
+<headline>Floods hit the delta as rivers rise</headline>
+<byline>A. Reporter</byline>
+<dateline location="Sylhet" recorded="2026-12-18T10:30:00+06:00" />
+<published>2026-12-19T04:00:00Z</published>
+<abstract>Thousands of families moved to shelters overnight.</abstract>
+<source>Field report</source>
+<body>
+<p>The river rose quickly overnight and officials moved thousands of families to shelters and schools across the delta region.</p>
+<p>Weather officials warned that the monsoon rain would continue for several more days, keeping the flood level high.</p>
+</body>
+<analytics>
+<words>37</words>
+<readingMinutes>1</readingMinutes>
+<summary>The river rose quickly overnight and officials moved thousands of families to shelters and schools across the delta region. Weather officials warned that the monsoon rain would continue for several more days, keeping the flood level high.</summary>
+<takeaways>
+<item>The river rose quickly overnight and officials moved thousands of families to shelters and schools across the delta region.</item>
+<item>Weather officials warned that the monsoon rain would continue for several more days, keeping the flood level high.</item>
+</takeaways>
+<keywords>
+<keyword weight="1.0">delta</keyword>
+<keyword weight="1.0">officials</keyword>
+<keyword weight="0.5">floods</keyword>
+<keyword weight="0.5">hit</keyword>
+<keyword weight="0.5">rivers</keyword>
+<keyword weight="0.5">rise</keyword>
+<keyword weight="0.5">river</keyword>
+<keyword weight="0.5">rose</keyword>
+<keyword weight="0.5">quickly</keyword>
+<keyword weight="0.5">overnight</keyword>
+</keywords>
+<wordcloud>
+<word count="1" size="1">across</word>
+<word count="1" size="1">continue</word>
+<word count="1" size="1">days</word>
+<word count="1" size="1">delta</word>
+<word count="1" size="1">families</word>
+<word count="1" size="1">flood</word>
+<word count="1" size="1">high</word>
+<word count="1" size="1">keeping</word>
+<word count="1" size="1">level</word>
+<word count="1" size="1">monsoon</word>
+<word count="1" size="1">moved</word>
+<word count="2" size="6">officials</word>
+<word count="1" size="1">overnight</word>
+<word count="1" size="1">quickly</word>
+<word count="1" size="1">rain</word>
+<word count="1" size="1">region</word>
+<word count="1" size="1">river</word>
+<word count="1" size="1">rose</word>
+<word count="1" size="1">schools</word>
+<word count="1" size="1">several</word>
+<word count="1" size="1">shelters</word>
+<word count="1" size="1">thousands</word>
+<word count="1" size="1">warned</word>
+<word count="1" size="1">weather</word>
+</wordcloud>
+<morse total="37" unmapped="0" sequence="TRRQOAOMTOFTSASATDRWOWTTMRWCFSMDKTFLH" code="- .-. .-. --.- --- .- --- -- - --- ..-. - ... .- ... .- - -.. .-. .-- --- .-- - - -- .-. .-- -.-. ..-. ... -- -.. -.- - ..-. .-.. ....">
+<letter char="A" count="3" />
+<letter char="C" count="1" />
+<letter char="D" count="2" />
+<letter char="F" count="3" />
+<letter char="H" count="1" />
+<letter char="K" count="1" />
+<letter char="L" count="1" />
+<letter char="M" count="3" />
+<letter char="O" count="4" />
+<letter char="Q" count="1" />
+<letter char="R" count="4" />
+<letter char="S" count="3" />
+<letter char="T" count="7" />
+<letter char="W" count="3" />
+</morse>
+<stream political="false" confidence="Low" model="rules-2" loaded="0" loadedLabel="Low">
+<bin name="far_left">3</bin>
+<bin name="left">12</bin>
+<bin name="centre">70</bin>
+<bin name="right">12</bin>
+<bin name="far_right">3</bin>
+</stream>
+<classification scheme="DDC" code="363.34">Natural disasters</classification>
+</analytics>
+</article>

@@ -124,7 +124,13 @@ def make_staff(core, csrf, secure, login_limiter, roles, tz):
             fields.update(recorded=recorded, lang=f.get("lang", "en") or "en")
             try:
                 slug = core.submit(g.token, fields, draft=f.get("action") == "draft")
-                return redirect(f"/staff/article/{slug}/extras")
+                failed, urls, caps = 0, f.getlist("image_url"), f.getlist("image_caption")
+                for n in f.getlist("pick")[:6]:
+                    try:
+                        core._json("POST", f"/v1/staff/extras/{slug}", {"image_url": urls[int(n)], "caption": caps[int(n)]}, token=g.token)
+                    except (Rejected, CoreDown, ValueError, IndexError):
+                        failed += 1
+                return redirect(f"/staff/article/{slug}/extras" + (f"?failed={failed}" if failed else ""))
             except Rejected as e:
                 if e.status in (401, 403):
                     raise
@@ -191,6 +197,6 @@ def make_staff(core, csrf, secure, login_limiter, roles, tz):
     @bp.get("/audit")
     @signed_in
     def audit():
-        return render_template("staff/audit.html", items=core.audit(g.token))
+        return render_template("staff/audit.html", items=core.audit(g.token), books=core._json("GET", "/v1/staff/statements", token=g.token))
 
     return bp

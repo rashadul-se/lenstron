@@ -1,5 +1,6 @@
 """Pages for images, polls and URL import. No scripts: the full-screen view is plain CSS."""
 import base64
+from decimal import Decimal
 from flask import Response, g, redirect, render_template, request
 from .core_client import Rejected
 
@@ -53,3 +54,21 @@ def add_staff(bp, signed_in, core):
                     raise
                 error = str(e)
         return render_template("staff/extras.html", slug=slug, x=core._json("GET", path, token=g.token), error=error)
+
+    @bp.route("/article/<slug>/finance", methods=["GET", "POST"])
+    @signed_in
+    def finance(slug):
+        path, error, data = f"/v1/staff/finance/{slug}", None, None
+        if request.method == "POST":
+            try:
+                amount = int(Decimal(request.form.get("amount", "")) * 100)
+                core._json("POST", path, {"kind": request.form.get("kind"), "amount": amount, "note": request.form.get("note", "")}, token=g.token)
+                return redirect(f"/staff/article/{slug}/finance")
+            except (ArithmeticError, ValueError):
+                error = "Enter the amount as a number."
+        return render_template("staff/finance.html", slug=slug, x=core._json("GET", path, token=g.token), error=error)
+
+    @bp.get("/analytics")
+    @signed_in
+    def analytics():
+        return render_template("staff/analytics.html", x=core._json("GET", "/v1/staff/insights", token=g.token))

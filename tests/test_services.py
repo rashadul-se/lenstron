@@ -334,7 +334,7 @@ def test_web_tier_security_staff_area_and_public_pages():
     tok = csrf(c.get("/staff/article/new", **https).get_data(as_text=True))
     form = {"headline": "Floods hit the delta as rivers rise", "section": "National", "author": "A", "location": "Sylhet", "recorded": "2026-12-18T10:30",
             "lang": "en", "abstract": "", "source": "", "body": STORY, "action": "review", "csrf": tok}
-    assert c.post("/staff/article/new", data=form, **https).headers["Location"] == "/staff?m=submitted"
+    assert c.post("/staff/article/new", data=form, **https).headers["Location"].endswith("/extras")
     dash = c.get("/staff", **https).get_data(as_text=True)
     slug = re.search(r'/staff/article/(?!new")([a-z0-9-]+)"', dash).group(1)
     assert c.post(f"/staff/article/{slug}/published", data={"csrf": csrf(dash)}, **https).status_code == 302

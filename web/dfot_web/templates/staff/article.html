@@ -1,5 +1,5 @@
 {% extends "staff/base.html" %}
-{% block content %}<p><a href="/staff/article/{{ a.slug }}/extras">Photos and poll</a> <a href="/staff/article/{{ a.slug }}/finance">Finance</a></p>
+{% block content %}<p><a href="/staff/article/{{ a.slug }}/extras">Photos and poll</a> <a href="/staff/article/{{ a.slug }}/stream">Political stream</a> <a href="/staff/article/{{ a.slug }}/finance">Finance</a></p>
 <h1>{{ a.headline }}</h1><p class="meta">{{ a.section }} · {{ a.author or 'no byline' }} · status <strong>{{ a.status }}</strong>{% if a.location %} · {{ a.location }}{% endif %}</p>
 {% for p in a.paragraphs %}<p>{{ p }}</p>{% endfor %}
 <div class="actions">

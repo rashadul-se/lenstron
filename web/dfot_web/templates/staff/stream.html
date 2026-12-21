@@ -1,0 +1,3 @@
+{% extends "staff/base.html" %}{% block content %}<h1>Political stream</h1>{% if request.args.saved %}<p>Saved.</p>{% endif %}
+<form method="post" class="wide"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><label>Conclusion <select name="choice">{% for k, v in x.options.items() %}<option value="{{ k }}"{% if k == x.choice %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label><button>Save conclusion</button></form>
+<p><a href="/staff/article/{{ slug }}">Back to the story</a></p>{% endblock %}

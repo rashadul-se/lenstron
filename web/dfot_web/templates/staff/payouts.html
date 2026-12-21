@@ -1,0 +1,6 @@
+{% extends "staff/base.html" %}{% macro step(slug, value, text) %}<form method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="slug" value="{{ slug }}"><button name="step" value="{{ value }}">{{ text }}</button></form>{% endmacro %}
+{% block content %}<h1>Payouts</h1><table><thead><tr><th>Story</th><th>Claim</th><th>Action</th></tr></thead><tbody>
+{% for r in x.rows %}{% set c = r.claim %}<tr><td><a href="/a/{{ r.slug }}">{{ r.title }}</a></td><td>{% if c %}{{ c.name }}, {{ "{:,.2f}".format(c.amount / 100) }}, {{ c.status }}{% else %}None{% endif %}</td><td>
+{% if not c or c.status == 'rejected' %}<form method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="slug" value="{{ r.slug }}"><label>Amount <input name="amount" inputmode="decimal" required></label><button name="step" value="claim">Claim payout</button></form>
+{% elif x.editor and c.status == 'claimed' %}{{ step(r.slug, 'approve', 'Approve') }}{{ step(r.slug, 'reject', 'Reject') }}{% elif x.editor and c.status == 'approved' %}{{ step(r.slug, 'paid', 'Mark as paid') }}{% endif %}</td></tr>
+{% else %}<tr><td colspan="3">No published stories to claim yet.</td></tr>{% endfor %}</tbody></table>{% endblock %}

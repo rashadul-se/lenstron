@@ -54,7 +54,7 @@ def _bootstrap_admin(auth: AuthService, email: str, password: str, attempts: int
     threading.Thread(target=retry, name="bootstrap-admin", daemon=True).start()
 
 
-from . import extras
+from . import extras, insights
 
 
 def create_app(store_client: SignedClient | None = None, service_secret: str | None = None, session_secret: str | None = None) -> Flask:
@@ -157,6 +157,8 @@ def create_app(store_client: SignedClient | None = None, service_secret: str | N
         return jsonify(token=token, user=user)
 
     extras.register(app, client, store, news, staff, session_secret or os.environ["SESSION_SECRET"])
+
+    insights.register(app, client, store, news, staff)
 
     @app.get("/v1/staff/queue")
     @staff

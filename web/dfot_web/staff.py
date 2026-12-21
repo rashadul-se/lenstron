@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from functools import wraps
 
+from decimal import Decimal
 from flask import Blueprint, Response, g, redirect, render_template, request
 
 from .core_client import CoreDown, Rejected
@@ -123,7 +124,18 @@ def make_staff(core, csrf, secure, login_limiter, roles, tz):
             fields = {k: f.get(k, "") for k in ("headline", "section", "author", "abstract", "location", "body", "source")}
             fields.update(recorded=recorded, lang=f.get("lang", "en") or "en")
             try:
+                payout = int(Decimal(f.get("payout", "").strip() or "0") * 100)
+            except (ArithmeticError, ValueError):
+                payout = -1
+            try:
+                if not 0 <= payout < 10**13:
+                    raise Rejected("enter the payout as a positive number, or leave it empty", 400)
                 slug = core.submit(g.token, fields, draft=f.get("action") == "draft")
+                if payout:
+                    try:
+                        core._json("POST", "/v1/staff/payouts", {"slug": slug, "step": "claim", "amount": payout}, token=g.token)
+                    except (Rejected, CoreDown):
+                        return render_template("staff/message.html", title="Story saved, payout not claimed", text="Do not submit the story again. Claim it under Payouts after it is published.")
                 failed, urls, caps = 0, f.getlist("image_url"), f.getlist("image_caption")
                 for n in f.getlist("pick")[:6]:
                     try:
@@ -135,7 +147,7 @@ def make_staff(core, csrf, secure, login_limiter, roles, tz):
                 if e.status in (401, 403):
                     raise
                 error = str(e)
-        return render_template("staff/article_form.html", error=error, f=request.form)
+        return render_template("staff/article_form.html", error=error, f={**request.form.to_dict(), "images": [{"url": u, "caption": c} for u, c in zip(request.form.getlist("image_url"), request.form.getlist("image_caption"))]})
 
     add_staff(bp, signed_in, core)
 

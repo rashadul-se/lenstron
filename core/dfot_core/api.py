@@ -54,6 +54,9 @@ def _bootstrap_admin(auth: AuthService, email: str, password: str, attempts: int
     threading.Thread(target=retry, name="bootstrap-admin", daemon=True).start()
 
 
+from . import extras
+
+
 def create_app(store_client: SignedClient | None = None, service_secret: str | None = None, session_secret: str | None = None) -> Flask:
     setup("core")
     app = Flask("dfot_core")
@@ -152,6 +155,8 @@ def create_app(store_client: SignedClient | None = None, service_secret: str | N
         d = body()
         token, user = auth.login(str(d.get("email", "")), str(d.get("password", "")))
         return jsonify(token=token, user=user)
+
+    extras.register(app, client, store, news, staff, session_secret or os.environ["SESSION_SECRET"])
 
     @app.get("/v1/staff/queue")
     @staff

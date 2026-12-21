@@ -12,5 +12,6 @@
 <label>Summary (optional) <input name="abstract" value="{{ f.get('abstract', '') }}" maxlength="600"></label>
 <label>Source (optional) <input name="source" value="{{ f.get('source', '') }}" maxlength="300"></label>
 <label>Story <textarea name="body" rows="14" required>{{ f.get('body', '') }}</textarea></label>
+<label>Payout requested (optional) <input name="payout" inputmode="decimal" value="{{ f.payout or '' }}"></label>
 <button name="action" value="review">Send for review</button> <button name="action" value="draft" class="secondary">Save draft</button></form>
 {% endblock %}

@@ -1,0 +1,3 @@
+{% extends "staff/base.html" %}{% block content %}<h1>Import from a web address</h1>{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="/staff/import" class="wide"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><label>Page address <input type="url" name="url" required placeholder="https://"></label><button>Fetch story</button></form>
+<p>You can check and edit the text before submitting it. Only import what you have permission to publish.</p>{% endblock %}

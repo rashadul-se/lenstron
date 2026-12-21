@@ -1,0 +1,5 @@
+{% extends "staff/base.html" %}{% block content %}<h1>Photos and poll</h1>{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<ul>{% for i in x.images %}<li>{{ i.caption or 'No caption' }} <form method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="remove" value="{{ i.id }}"><button class="link">Remove</button></form></li>{% endfor %}</ul>
+<form method="post" enctype="multipart/form-data" class="wide"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><label>Image (up to 600 KB) <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" required></label><label>Caption <input name="caption" maxlength="200"></label><button>Add image</button></form>
+<form method="post" class="wide"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><label>Poll question <input name="question" required value="{{ x.poll.question if x.poll }}"></label><label>Options, one per line <textarea name="options" rows="4" required>{{ x.poll.options|join('\n') if x.poll }}</textarea></label><button>Save poll</button></form>
+<p>Saving the poll again resets its votes.</p>{% endblock %}

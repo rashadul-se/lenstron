@@ -26,3 +26,7 @@ button.link{background:none;border:0;color:inherit;text-decoration:underline;pad
 form.wide{max-width:760px}textarea{font-family:ui-monospace,Menlo,Consolas,monospace}table{border-collapse:collapse;width:100%;margin:1rem 0}
 th,td{border-bottom:1px solid var(--line);padding:.4rem .5rem;text-align:left;vertical-align:top}td form{display:inline}.error{color:#b00020;font-weight:600}.ok{color:#127a3d;font-weight:600}
 .actions form{display:inline-block;margin:.2rem .4rem .2rem 0}pre{overflow:auto;background:var(--box);padding:1rem;border-radius:5px}
+.strip{display:flex;gap:.75rem;overflow-x:auto;scroll-snap-type:x mandatory;margin:1rem 0}
+.strip figure{flex:0 0 min(75%,320px);margin:0;scroll-snap-align:start}.strip img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block}
+.full{display:none}.full:target{display:flex;flex-direction:column;align-items:center;justify-content:center;position:fixed;inset:0;z-index:20;background:#000;color:#fff;padding:1rem}
+.full img{max-width:100%;max-height:82vh;object-fit:contain}.full a{align-self:flex-end;color:#fff;padding:.75rem}

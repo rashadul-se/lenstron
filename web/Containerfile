@@ -1,0 +1,17 @@
+# dFoT web service on Fedora. Build from the repository root (the shared library is copied in):
+#   podman build -f web/Containerfile -t dfot-web .
+ARG FEDORA_VERSION=44
+FROM registry.fedoraproject.org/fedora:${FEDORA_VERSION}
+LABEL org.opencontainers.image.title="dFoT web" org.opencontainers.image.description="Daily Flaws of Tomorrow: web service"
+
+# Fedora's own signed packages, patched by the distribution (no pip, no compiler in the image).
+RUN dnf -y --setopt=install_weak_deps=False --setopt=tsflags=nodocs install python3 python3-flask python3-jinja2 python3-requests python3-cryptography python3-defusedxml python3-gunicorn \
+ && dnf clean all && rm -rf /var/cache/dnf /var/log/dnf*
+
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/app
+WORKDIR /app
+COPY common/dfot_common /app/dfot_common
+COPY web/dfot_web /app/dfot_web
+USER 10001
+CMD ["sh", "-c", "exec gunicorn --bind 0.0.0.0:${PORT:-8080} --workers 2 --threads 16 --timeout 30 --max-requests 5000 --max-requests-jitter 500 --access-logfile - 'dfot_web:create_app()'"]
+EXPOSE 8080

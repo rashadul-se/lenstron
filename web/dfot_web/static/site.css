@@ -30,3 +30,4 @@ th,td{border-bottom:1px solid var(--line);padding:.4rem .5rem;text-align:left;ve
 .strip figure{flex:0 0 min(75%,320px);margin:0;scroll-snap-align:start}.strip img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block}
 .full{display:none}.full:target{display:flex;flex-direction:column;align-items:center;justify-content:center;position:fixed;inset:0;z-index:20;background:#000;color:#fff;padding:1rem}
 .full img{max-width:100%;max-height:82vh;object-fit:contain}.full a{align-self:flex-end;color:#fff;padding:.75rem}
+.line{display:flex;border-top:4px solid;margin:1rem 0}.line span{flex:1;text-align:center;padding:.3rem .1rem;font-size:.8rem}.line .on{font-weight:700;border-top:8px solid;margin-top:-6px;text-decoration:underline}

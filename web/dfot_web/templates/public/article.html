@@ -9,6 +9,7 @@
 {% if an.summary %}<section class="box"><h2>Summary</h2><p>{{ an.summary }}</p></section>{% endif %}
 {% if an.takeaways %}<section class="box"><h2>Key takeaways</h2><ul>{% for t in an.takeaways %}<li>{{ t }}</li>{% endfor %}</ul></section>{% endif %}
 <div class="body">{% for p in a.paragraphs %}<p>{{ p }}</p>{% endfor %}</div>
+{% include "public/extras.html" %}
 {% if a.source %}<p class="meta">Source: {{ a.source }}</p>{% endif %}
 
 <section class="panel"><h2>Report analytics</h2>

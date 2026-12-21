@@ -1,0 +1,5 @@
+{% if x.images %}<div class="strip">{% for i in x.images %}<figure><a href="#img-{{ i.id }}"><img src="/media/{{ a_slug }}/{{ i.id }}" alt="{{ i.caption }}" loading="lazy"></a><figcaption>{{ i.caption }}</figcaption></figure>{% endfor %}</div>
+{% for i in x.images %}<div class="full" id="img-{{ i.id }}"><a href="#_" aria-label="Close full screen">Close</a><img src="/media/{{ a_slug }}/{{ i.id }}" alt="{{ i.caption }}" loading="lazy"><p>{{ i.caption }}</p></div>{% endfor %}{% endif %}
+{% if x.poll %}<form class="panel" method="post" action="/a/{{ a_slug }}/poll"><h2>{{ x.poll.question }}</h2>
+{% for o in x.poll.options %}<p><label><input type="radio" name="choice" value="{{ loop.index0 }}" required> {{ o }}</label></p>{% endfor %}
+<button>Vote</button> <a href="/a/{{ a_slug }}/poll">See results</a></form>{% endif %}

@@ -1,0 +1,3 @@
+{% extends "public/base.html" %}{% block title %}Poll results{% endblock %}{% block content %}
+{% if poll %}<h1>{{ poll.question }}</h1>{% for o in poll.options %}<p>{{ o }}: <strong>{{ poll.votes[loop.index0] }}</strong><br><progress max="{{ poll.votes|sum or 1 }}" value="{{ poll.votes[loop.index0] }}"></progress></p>{% endfor %}<p>{{ poll.votes|sum }} votes. One vote per network address.</p>{% else %}<p>This story has no poll.</p>{% endif %}
+<p><a href="/a/{{ slug }}">Back to the story</a></p>{% endblock %}

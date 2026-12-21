@@ -1,0 +1,36 @@
+{% extends "public/base.html" %}{% from "public/macros.html" import bar %}
+{% set an = a.analytics %}
+{% block title %}{{ a.headline }}{% endblock %}
+{% block content %}
+<article class="story" lang="{{ a.lang }}">
+<p class="kicker"><a href="/section/{{ a.section }}">{{ a.section }}</a></p>
+<h1>{{ a.headline }}</h1>
+<p class="meta">{{ a.author or 'Staff' }}{% if a.location %} · {{ a.location }}{% endif %} · Published {{ a.published|when }}{% if a.recorded %} · Recorded {{ a.recorded|when }}{% endif %} ({{ newsroom_tz }}) · {{ an.reading_minutes }} min read · {{ an.words }} words</p>
+{% if an.summary %}<section class="box"><h2>Summary</h2><p>{{ an.summary }}</p></section>{% endif %}
+{% if an.takeaways %}<section class="box"><h2>Key takeaways</h2><ul>{% for t in an.takeaways %}<li>{{ t }}</li>{% endfor %}</ul></section>{% endif %}
+<div class="body">{% for p in a.paragraphs %}<p>{{ p }}</p>{% endfor %}</div>
+{% if a.source %}<p class="meta">Source: {{ a.source }}</p>{% endif %}
+
+<section class="panel"><h2>Report analytics</h2>
+<dl class="facts"><dt>Words</dt><dd>{{ an.words }}</dd><dt>Reading time</dt><dd>{{ an.reading_minutes }} min</dd><dt>Keywords found</dt><dd>{{ an.keywords|length }}</dd></dl>
+{% if an.keywords %}<h3>Keywords</h3><ul class="chips">{% for w, wt in an.keywords %}<li title="relative weight {{ wt }}">{{ w }}</li>{% endfor %}</ul>{% endif %}
+{% if an.wordcloud %}<h3>Word cloud</h3><p class="cloud" aria-label="Most used words, larger means more often">{% for w, n, s in an.wordcloud %}<span class="wc{{ s }}" title="{{ n }} time{{ 's' if n != 1 }}">{{ w }}</span> {% endfor %}</p>{% endif %}
+{% if an.morse %}<h3>Morse view</h3>
+<p>First letter of every word: <code class="seq">{{ an.morse.sequence[:80] }}{% if an.morse.sequence|length > 80 %}…{% endif %}</code></p>
+{% if an.morse.morse %}<p class="meta">As Morse code: <code class="seq">{{ an.morse.morse }}</code></p>{% endif %}
+<div class="tree">{{ morse_tree(an.morse.counts)|safe }}</div>
+<p class="meta">Darker circles mean more words in this story start with that letter or digit. {{ an.morse.total }} words, {{ an.morse.unmapped }} not in the chart.</p>{% endif %}
+</section>
+
+{% if a.similar %}<section class="panel"><h2>Similar reports</h2><ul class="similar">{% for s in a.similar %}<li><a href="/a/{{ s.slug }}">{{ s.title }}</a> <span class="meta">{{ s.section }} · {{ (s.score * 100)|round|int }}% similar</span></li>{% endfor %}</ul></section>{% endif %}
+
+<section class="panel classification"><h2>Classification</h2>
+<h3>Political stream</h3>
+{% if an.stream and an.stream.political %}{{ bar(an.stream.pct) }}
+<p class="meta">Automatic estimate, confidence {{ an.stream.confidence|lower }}. Loaded language: <strong>{{ an.stream.loaded.label }}</strong> ({{ an.stream.loaded.score }}/100). It rates the wording of this article, not its author or outlet, and it can be wrong. <a href="/about">How it works</a></p>
+{% elif an.stream %}<p>Not a political story, so there is no left-right estimate. Loaded language: <strong>{{ an.stream.loaded.label }}</strong>.</p>
+{% else %}<p class="meta">Political stream is available for English stories only.</p>{% endif %}
+{% if an.dewey %}<h3>Dewey Decimal</h3><p><strong class="ddc">{{ an.dewey.code }}</strong> {{ an.dewey.label }} <span class="meta">(automatic suggestion)</span></p>{% endif %}
+</section>
+</article>
+{% endblock %}

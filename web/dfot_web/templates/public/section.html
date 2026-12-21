@@ -1,0 +1,7 @@
+{% extends "public/base.html" %}{% from "public/macros.html" import card %}
+{% block title %}{{ data.name }}{% endblock %}
+{% block content %}
+<h1>{{ data.name }}</h1><div class="grid">{% for i in data["items"] %}{{ card(i) }}{% else %}<p>No stories in this section yet.</p>{% endfor %}</div>
+<p class="pager">{% if data.page > 1 %}<a href="/section/{{ data.name }}?page={{ data.page - 1 }}">← Newer</a>{% endif %}
+{% if data.page * 20 < data.total %}<a href="/section/{{ data.name }}?page={{ data.page + 1 }}">Older →</a>{% endif %}</p>
+{% endblock %}

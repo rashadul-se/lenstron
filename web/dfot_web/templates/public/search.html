@@ -1,0 +1,8 @@
+{% extends "public/base.html" %}
+{% block title %}Search{% endblock %}
+{% block content %}
+<h1>Search</h1>
+{% if q %}<p class="meta">Stories most similar in meaning to “{{ q }}”.</p>
+<ol class="results">{% for h in hits %}<li><a href="/a/{{ h.slug }}">{{ h.title }}</a> <span class="meta">{{ h.section }} · {{ (h.score * 100)|round|int }}% match</span></li>{% else %}<li>No matching stories.</li>{% endfor %}</ol>
+{% else %}<p>Type at least two characters.</p>{% endif %}
+{% endblock %}

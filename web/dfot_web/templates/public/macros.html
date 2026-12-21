@@ -1,0 +1,10 @@
+{% macro card(i) %}
+<article class="card"><p class="kicker"><a href="/section/{{ i.section }}">{{ i.section }}</a></p>
+<h3><a href="/a/{{ i.slug }}">{{ i.title }}</a></h3>{% if i.summary %}<p>{{ i.summary }}</p>{% endif %}
+<p class="meta">{{ i.author or 'Staff' }} · {{ i.published_at|when }} · {{ i.words }} words</p></article>
+{% endmacro %}
+{% macro bar(pct) %}
+<svg class="bar" viewBox="0 0 100 9" preserveAspectRatio="none" role="img" aria-label="Estimated political stream">
+{% for s in pct|segments %}<rect x="{{ s.x }}" y="0" width="{{ s.w }}" height="9" fill="{{ s.fill }}"/>{% endfor %}</svg>
+<ul class="legend">{% for s in pct|segments %}<li><svg width="10" height="10" aria-hidden="true"><rect width="10" height="10" fill="{{ s.fill }}"/></svg> {{ s.label }} {{ s.pct }}%</li>{% endfor %}</ul>
+{% endmacro %}

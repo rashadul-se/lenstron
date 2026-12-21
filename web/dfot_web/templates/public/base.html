@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}{{ site_name }}{% endblock %} · {{ site_name }}</title>
+<meta name="description" content="Independent news with no tracking and no ads.">
+<link rel="stylesheet" href="/static/site.css">
+</head>
+<body>
+<header class="mast"><a class="brand" href="/">{{ site_name }}</a><span class="tag">Independent · No tracking · No ads</span>
+<form class="find" action="/search" method="get" role="search"><input type="search" name="q" placeholder="Search stories" aria-label="Search" maxlength="200"><button>Search</button></form>
+<nav aria-label="Sections">{% for s in sections() %}<a href="/section/{{ s }}">{{ s }}</a>{% endfor %}<a href="/about">About this site</a></nav></header>
+<main>{% block content %}{% endblock %}</main>
+<footer class="foot"><p>{{ site_name }} · No cookies, no trackers, no advertising.</p><p><a href="/about">How the automatic analysis works</a></p></footer>
+</body></html>

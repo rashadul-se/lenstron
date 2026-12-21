@@ -26,11 +26,12 @@
 {% if a.similar %}<section class="panel"><h2>Similar reports</h2><ul class="similar">{% for s in a.similar %}<li><a href="/a/{{ s.slug }}">{{ s.title }}</a> <span class="meta">{{ s.section }} · {{ (s.score * 100)|round|int }}% similar</span></li>{% endfor %}</ul></section>{% endif %}
 
 <section class="panel classification"><h2>Classification</h2>
-<h3>Political stream</h3>
-{% if an.stream and an.stream.political %}{{ bar(an.stream.pct) }}
-<p class="meta">Automatic estimate, confidence {{ an.stream.confidence|lower }}. Loaded language: <strong>{{ an.stream.loaded.label }}</strong> ({{ an.stream.loaded.score }}/100). It rates the wording of this article, not its author or outlet, and it can be wrong. <a href="/about">How it works</a></p>
-{% elif an.stream %}<p>Not a political story, so there is no left-right estimate. Loaded language: <strong>{{ an.stream.loaded.label }}</strong>.</p>
-{% else %}<p class="meta">Political stream is available for English stories only.</p>{% endif %}
+{% if verdict != 'hidden' %}<h3>Political stream</h3>
+{% if verdict == 'auto' and an.stream and an.stream.political %}{{ bar(an.stream.pct) }}
+<p class="meta">Automatic estimate, confidence {{ an.stream.confidence|lower }}. It rates wording, not the author, and can be wrong.</p>
+{% else %}<div class="line">{% for k, label in [('far_left','Far left'),('left','Left'),('centre','Centre'),('right','Right'),('far_right','Far right')] %}<span{% if verdict == k %} class="on" aria-current="true"{% endif %}>{{ label }}</span>{% endfor %}</div>
+<p class="meta">{% if verdict == 'auto' %}No estimate for this story.{% elif verdict == 'none' %}Editor's conclusion: no political leaning.{% else %}Editor's conclusion.{% endif %}</p>{% endif %}
+{% if an.stream %}<p>Loaded language: <strong>{{ an.stream.loaded.label }}</strong></p>{% endif %}{% endif %}
 {% if an.dewey %}<h3>Dewey Decimal</h3><p><strong class="ddc">{{ an.dewey.code }}</strong> {{ an.dewey.label }} <span class="meta">(automatic suggestion)</span></p>{% endif %}
 </section>
 </article>

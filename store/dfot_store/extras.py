@@ -7,6 +7,7 @@ def register(app, db, vault):
         c.execute("CREATE TABLE IF NOT EXISTS extras(slug TEXT PRIMARY KEY, owner INTEGER NOT NULL, poll BLOB)")
         c.execute("CREATE TABLE IF NOT EXISTS media(id TEXT PRIMARY KEY, slug TEXT NOT NULL, mime TEXT, caption BLOB, data BLOB)")
         c.execute("CREATE TABLE IF NOT EXISTS ballots(slug TEXT, voter TEXT, choice INTEGER, PRIMARY KEY(slug, voter))")
+        c.execute("CREATE TABLE IF NOT EXISTS ledger(id INTEGER PRIMARY KEY, at TEXT DEFAULT CURRENT_DATE, slug TEXT, kind TEXT, amount INTEGER, note BLOB)")
     seal = lambda b, k: vault.seal("doc", b, k)
     unseal = lambda b, k: vault.open("doc", b, k)
 
@@ -45,3 +46,14 @@ def register(app, db, vault):
         if not r:
             return jsonify(error="not found"), 404
         return jsonify(mime=r["mime"], data=base64.b64encode(unseal(r["data"], f"img:{mid}")).decode())
+
+    @app.route("/v1/ledger", methods=["GET", "POST"])
+    def ledger():
+        if request.method == "POST":
+            d = request.get_json(force=True)
+            with db.transaction() as c:
+                c.execute("INSERT INTO ledger(slug,kind,amount,note) VALUES(?,?,?,?)",
+                          (d["slug"], d["kind"], d["amount"], seal(d["note"].encode(), "ledger")))
+            return jsonify(ok=True)
+        return jsonify(items=[{**dict(r), "note": unseal(r["note"], "ledger").decode()}
+                              for r in db.query("SELECT * FROM ledger ORDER BY id DESC")])

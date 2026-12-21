@@ -1,0 +1,63 @@
+# Render Blueprint: three Docker services built from Fedora images. Private services are reachable only inside your Render account.
+# Costs: private services and a disk need paid plans. Check plan names in the dashboard before you apply.
+envVarGroups:
+  - name: dfot-shared
+    envVars:
+      - key: SERVICE_SECRET        # signs every call between the services
+        generateValue: true
+services:
+  - type: pserv
+    name: dfot-store
+    runtime: docker
+    dockerfilePath: ./store/Containerfile
+    dockerContext: .
+    plan: starter
+    disk:
+      name: dfot-data
+      mountPath: /data
+      sizeGB: 5
+    envVars:
+      - fromGroup: dfot-shared
+      - key: STORE_KEY             # encrypts everything at rest. COPY IT TO A PASSWORD MANAGER after the first deploy:
+        generateValue: true        # without it the database cannot be read, and backups are useless without it
+      - key: STORE_DB
+        value: /data/dfot.sqlite3
+  - type: pserv
+    name: dfot-core
+    runtime: docker
+    dockerfilePath: ./core/Containerfile
+    dockerContext: .
+    plan: starter
+    envVars:
+      - fromGroup: dfot-shared
+      - key: STORE_HOSTPORT
+        fromService:
+          type: pserv
+          name: dfot-store
+          property: hostport
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: BOOTSTRAP_ADMIN_EMAIL     # creates the first administrator once; remove both after the first start
+        sync: false
+      - key: BOOTSTRAP_ADMIN_PASSWORD
+        sync: false
+  - type: web
+    name: dfot-web
+    runtime: docker
+    dockerfilePath: ./web/Containerfile
+    dockerContext: .
+    plan: starter
+    healthCheckPath: /healthz
+    envVars:
+      - fromGroup: dfot-shared
+      - key: CORE_HOSTPORT
+        fromService:
+          type: pserv
+          name: dfot-core
+          property: hostport
+      - key: WEB_SECRET
+        generateValue: true
+      - key: NEWSROOM_TZ
+        value: Asia/Dhaka
+      - key: SITE_NAME
+        value: Daily Flaws of Tomorrow

@@ -1,0 +1,6 @@
+flask>=3.0
+numpy>=2.0
+cryptography>=43
+defusedxml>=0.7.1
+requests>=2.32
+gunicorn>=22.0

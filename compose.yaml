@@ -1,0 +1,41 @@
+# Local run with Podman or Docker:  python scripts/gen_secrets.py && podman compose up --build
+# Three networks keep the layers apart: the web tier cannot reach the data tier, and only the web tier is published.
+services:
+  store:
+    build: {context: ., dockerfile: store/Containerfile}
+    env_file: .env
+    environment: {STORE_DB: /data/dfot.sqlite3}
+    volumes: [store-data:/data]
+    networks: [data]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE]
+  core:
+    build: {context: ., dockerfile: core/Containerfile}
+    env_file: .env
+    environment: {STORE_HOSTPORT: "store:8001"}
+    depends_on: [store]
+    networks: [data, app]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  web:
+    build: {context: ., dockerfile: web/Containerfile}
+    env_file: .env
+    environment: {CORE_HOSTPORT: "core:8002"}
+    depends_on: [core]
+    ports: ["8080:8080"]
+    networks: [app, edge]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+networks:
+  data: {internal: true}
+  app: {internal: true}
+  edge: {}
+volumes:
+  store-data: {}

@@ -67,6 +67,7 @@ def register(app, client, store, news, staff):
         listing = store.list_articles(("published",), limit=100)
         authors, keywords, emotions, stream = {}, {}, dict.fromkeys(EMOTIONS, 0), {}
         stories, political = [], 0
+        verdicts = client.json("GET", "/v1/meta/stream", None, None)[1]
         for item in listing["items"]:
             a = news.article(item["slug"])
             if not a:
@@ -82,10 +83,13 @@ def register(app, client, store, news, staff):
                 keywords[word] = keywords.get(word, 0) + 1
             for name, vocab in EMOTIONS.items():
                 emotions[name] += sum(w in vocab.split() for w in words)
-            if an.get("stream") and an["stream"].get("political"):
-                political += 1
-                for k, v in an["stream"]["pct"].items():
-                    stream[k] = stream.get(k, 0) + v
+            choice = verdicts.get(item["slug"], {}).get("choice", "auto")
+            pct = {choice: 100} if choice not in ("auto", "none", "hidden") else {}
+            if choice == "auto" and an.get("stream") and an["stream"].get("political"):
+                pct = an["stream"]["pct"]
+            political += bool(pct)
+            for k, v in pct.items():
+                stream[k] = stream.get(k, 0) + v
         return jsonify(total=listing["total"], stories=stories, political=political,
                        reporters=[{"name": k, "stories": v[0], "words": v[1], "score": round(v[2] / v[0])} for k, v in authors.items()],
                        keywords=sorted(keywords.items(), key=lambda x: -x[1])[:15], emotions=list(emotions.items()),

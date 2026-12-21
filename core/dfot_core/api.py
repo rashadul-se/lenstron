@@ -54,7 +54,7 @@ def _bootstrap_admin(auth: AuthService, email: str, password: str, attempts: int
     threading.Thread(target=retry, name="bootstrap-admin", daemon=True).start()
 
 
-from . import extras, insights
+from . import desk, extras, insights
 
 
 def create_app(store_client: SignedClient | None = None, service_secret: str | None = None, session_secret: str | None = None) -> Flask:
@@ -160,6 +160,8 @@ def create_app(store_client: SignedClient | None = None, service_secret: str | N
 
     insights.register(app, client, store, news, staff)
 
+    desk.register(app, client, store, news, staff)
+
     @app.get("/v1/staff/queue")
     @staff
     def queue():
@@ -179,6 +181,7 @@ def create_app(store_client: SignedClient | None = None, service_secret: str | N
             slug = news.submit_xml(g.actor, request.get_data(as_text=True), draft)
         else:
             slug = news.submit(g.actor, body(), draft)
+        client.json("POST", f"/v1/extras/{slug}", {"owner": g.actor["uid"]}, None)
         return jsonify(slug=slug), 201
 
     @app.post("/v1/staff/articles/<slug>/<target>")

@@ -1,0 +1,47 @@
+"""Story extras: captioned images and one reader poll. Text and images are encrypted at rest."""
+import base64, json, secrets
+from flask import jsonify, request
+
+def register(app, db, vault):
+    with db.transaction() as c:
+        c.execute("CREATE TABLE IF NOT EXISTS extras(slug TEXT PRIMARY KEY, owner INTEGER NOT NULL, poll BLOB)")
+        c.execute("CREATE TABLE IF NOT EXISTS media(id TEXT PRIMARY KEY, slug TEXT NOT NULL, mime TEXT, caption BLOB, data BLOB)")
+        c.execute("CREATE TABLE IF NOT EXISTS ballots(slug TEXT, voter TEXT, choice INTEGER, PRIMARY KEY(slug, voter))")
+    seal = lambda b, k: vault.seal("doc", b, k)
+    unseal = lambda b, k: vault.open("doc", b, k)
+
+    @app.get("/v1/extras/<slug>")
+    def get_extras(slug):
+        row = db.one("SELECT owner, poll FROM extras WHERE slug=?", (slug,))
+        poll = json.loads(unseal(row["poll"], f"poll:{slug}")) if row and row["poll"] else None
+        if poll:
+            votes = {r[0]: r[1] for r in db.query("SELECT choice, COUNT(*) FROM ballots WHERE slug=? GROUP BY choice", (slug,))}
+            poll["votes"] = [votes.get(i, 0) for i in range(len(poll["options"]))]
+        images = [{"id": r["id"], "caption": unseal(r["caption"], f"cap:{r['id']}").decode()}
+                  for r in db.query("SELECT id, caption FROM media WHERE slug=? ORDER BY rowid", (slug,))]
+        return jsonify(owner=row["owner"] if row else None, poll=poll, images=images)
+
+    @app.post("/v1/extras/<slug>")
+    def change_extras(slug):
+        d = request.get_json(force=True)
+        with db.transaction() as c:
+            c.execute("INSERT OR IGNORE INTO extras(slug, owner) VALUES(?,?)", (slug, d["owner"]))
+            if d.get("poll"):
+                c.execute("UPDATE extras SET poll=? WHERE slug=?", (seal(json.dumps(d["poll"]).encode(), f"poll:{slug}"), slug))
+                c.execute("DELETE FROM ballots WHERE slug=?", (slug,))
+            if d.get("image"):
+                i, m = secrets.token_hex(8), d["image"]
+                c.execute("INSERT INTO media VALUES(?,?,?,?,?)", (i, slug, m["mime"], seal(m["caption"].encode(), f"cap:{i}"),
+                          seal(base64.b64decode(m["data"]), f"img:{i}")))
+            if d.get("remove"):
+                c.execute("DELETE FROM media WHERE id=? AND slug=?", (d["remove"], slug))
+            if "voter" in d:
+                c.execute("INSERT OR IGNORE INTO ballots VALUES(?,?,?)", (slug, d["voter"], d["choice"]))
+        return jsonify(ok=True)
+
+    @app.get("/v1/media/<slug>/<mid>")
+    def media(slug, mid):
+        r = db.one("SELECT mime, data FROM media WHERE id=? AND slug=?", (mid, slug))
+        if not r:
+            return jsonify(error="not found"), 404
+        return jsonify(mime=r["mime"], data=base64.b64encode(unseal(r["data"], f"img:{mid}")).decode())

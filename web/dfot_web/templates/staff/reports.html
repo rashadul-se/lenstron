@@ -1,0 +1,3 @@
+{% extends "staff/base.html" %}{% block content %}<h1>Investigations</h1>
+<form method="post" class="wide"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><label>Title <input name="title" required maxlength="160"></label><label>Sponsored amount estimate <input name="sponsor" inputmode="decimal"></label><label>Key text <textarea name="key_text" rows="3"></textarea></label><button>Initiate report</button></form>
+<table><tbody>{% for r in x.rows %}<tr><td><a href="/staff/reports/{{ r.id }}">{{ r.title }}</a></td><td>{{ r.name }}</td><td>{{ r.status }}</td></tr>{% else %}<tr><td>No reports yet.</td></tr>{% endfor %}</tbody></table>{% endblock %}

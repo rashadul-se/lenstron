@@ -1,0 +1,36 @@
+{% extends "staff/base.html" %}{% set c = r.content %}{% macro act(step, text, extra='') %}<form method="post" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="step" value="{{ step }}">{{ extra|safe }}<button>{{ text }}</button></form>{% endmacro %}
+{% macro box(name, label, v) %}<label>{{ label }} <textarea name="{{ name }}" rows="2">{{ v or '' }}</textarea></label>{% endmacro %}
+{% block content %}<h1>{{ c.title }}</h1><p class="meta">Status: {{ r.status }}. By {{ r.name }}. Sponsored estimate {{ "{:,.2f}".format(c.sponsor / 100) }}.</p>
+{% if r.risk %}<p><strong>Risk {{ r.risk.score }}/100 ({{ r.risk.band }})</strong>. Stress of wording {{ r.risk.stress }}%, evidence and source gaps {{ r.risk.gap }}%, community sentiment {{ r.risk.mass if r.risk.mass is not none else 'no votes yet' }}{% if r.risk.impression %}, impression score {{ r.risk.impression }}{% endif %}. Votes: {{ r.risk.votes|join(' / ') }} (convincing / needs evidence / not convincing).</p>{% endif %}
+{% if r.me and r.status == 'draft' %}
+<form method="post" enctype="multipart/form-data" class="wide"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="step" value="key_image"><label>Key image (up to 600 KB) <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" required></label><button>Upload key image</button></form>
+<form method="post" class="wide"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="card_count" value="{{ c.cards|length }}">
+<label>Title <input name="title" value="{{ c.title }}" required></label><label>Sponsored amount estimate <input name="sponsor" inputmode="decimal" value="{{ '%.2f'|format(c.sponsor / 100) }}"></label>
+{{ box('key_text','Key text',c.key_text) }}<label>Key wave: link to an mp3 or mp4 <input name="key_wave" value="{{ c.key_wave }}"></label>
+<h2>Chartered accountability</h2>{% for k in c.cards %}{% set i = loop.index0 %}<fieldset><legend>Card {{ loop.index }}</legend><label>Card title <input name="c{{ i }}_title" value="{{ k.title }}"></label>
+<label>Evidence, one per line: category | link | summary <textarea name="c{{ i }}_evidence" rows="3">{% for e in k.evidence %}{{ e.cat }} | {{ e.url }} | {{ e.summary }}
+{% endfor %}</textarea></label>
+{{ box('c%d_textbooks'|format(i),'Sources: textbooks',k.sources.textbooks) }}{{ box('c%d_field'|format(i),'Sources: field',k.sources.field) }}{{ box('c%d_industry'|format(i),'Sources: industry',k.sources.industry) }}{{ box('c%d_corporate'|format(i),'Sources: corporate',k.sources.corporate) }}
+{{ box('c%d_findings'|format(i),'Findings, one per line','\n'.join(k.findings)) }}{{ box('c%d_summary'|format(i),'Summary',k.summary) }}</fieldset>{% endfor %}
+<button name="step" value="addcard">Save and add another card</button>
+<h2>Defending the report</h2><h3>First pass</h3>{{ box('p_summary','Summary',c.passes.summary) }}{{ box('p_sources','Sources',c.passes.sources) }}{{ box('p_strength','Strength',c.passes.strength) }}
+<h3>Second pass</h3>{{ box('p_competitors','Competitors',c.passes.competitors) }}{{ box('p_compare','Contrast and compare',c.passes.compare) }}
+<h3>Third pass</h3>{{ box('p_impact','Impact',c.passes.impact) }}{{ box('p_media_theory','Mass media theory',c.passes.media_theory) }}{{ box('p_crisis_theory','Crisis theory',c.passes.crisis_theory) }}{{ box('p_criminology','Criminology and penology theory',c.passes.criminology) }}
+<h2>Conclusion</h2>{{ box('k_propositions','Propositional arguments, one per line','\n'.join(c.conclusion.propositions)) }}
+<label>Type of argument <input name="k_arg_type" value="{{ c.conclusion.arg_type }}"></label><label>Truth and validity type <input name="k_validity" value="{{ c.conclusion.validity }}"></label>
+<label>Scope <select name="k_scope"><option>statements</option><option{% if c.conclusion.scope == 'full report' %} selected{% endif %}>full report</option></select></label>
+{{ box('k_evidence','Evidence (not references)',c.conclusion.evidence) }}{{ box('k_support','Support: links to images, waves, mp3, mp4, one per line','\n'.join(c.conclusion.support)) }}
+<label>Commit message <input name="msg" placeholder="What changed?"></label><button name="step" value="save">Save commit</button></form>
+<p>{{ act('submit','Submit') }} {{ act('community','Community review (poll)') }}</p>
+<form method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="step" value="claim"><label>Payout amount <input name="amount" inputmode="decimal" required></label><button>Request payout</button></form>
+{% else %}{% include "public/report_body.html" %}{% endif %}
+{% if r.token %}<p>Community review link, share with your focus group: <code>/review/{{ rid }}/{{ r.token }}</code></p>{% endif %}
+{% if r.editor and r.status == 'submitted' %}<h2>Editor: source validity requests</h2>
+<ul>{% for v in r.validity %}<li>{{ v.channel }} to {{ v.to }}: {{ v.status }}
+{% if v.channel == 'email' %}<a href="mailto:{{ v.to|urlencode }}?subject={{ ('Source check: ' ~ c.title)|urlencode }}&body={{ v.text|urlencode }}">Open email</a>{% elif v.channel == 'text' %}<a href="sms:{{ v.to|urlencode }}?body={{ v.text|urlencode }}">Open text</a>{% elif v.channel == 'call' %}<a href="tel:{{ v.to|urlencode }}">Call</a>{% endif %}
+{{ act('validity_mark','Confirmed','<input type="hidden" name="index" value="%d"><input type="hidden" name="result" value="confirmed">'|format(loop.index0)) }}{{ act('validity_mark','Unreachable','<input type="hidden" name="index" value="%d">'|format(loop.index0)) }}</li>{% endfor %}</ul>
+<form method="post" class="wide"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="step" value="validity_add"><label>Channel <select name="channel"><option value="email">Send email</option><option value="text">Send text</option><option value="call">List of callers</option><option value="invite">Invitee or guest list for discussion (letters)</option></select></label><label>To (address, number or name) <input name="to"></label><label>Message or notes <textarea name="text" rows="3"></textarea></label><button>Add request</button></form>
+<h2>Approval</h2><form method="post" class="wide"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="step" value="publish"><label>If risk is high, reason for publishing anyway <input name="override"></label><button>Publish</button></form>
+<form method="post" class="wide"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="step" value="return"><label>Note to reporter <input name="note"></label><button>Return for changes</button></form>{% endif %}
+{% if r.editor and r.status == 'published' %}<p>Public page: <a href="/report/{{ rid }}">/report/{{ rid }}</a> {{ act('archive','Archive as reviewed') }}</p>{% endif %}
+<h2>History</h2><ul>{% for m in r.commits|reverse %}<li><code>{{ m.id }}</code> {{ m.at }} {{ m.by }}: {{ m.msg }}{% if r.me and r.status == 'draft' %} {{ act('restore','Restore','<input type="hidden" name="commit" value="%s">'|format(m.id)) }}{% endif %}</li>{% endfor %}</ul>{% endblock %}

@@ -35,7 +35,7 @@ def _int(name: str, default: int, low: int, high: int) -> int:
         return default
 
 
-from . import extras
+from . import extras, reports
 
 
 def create_app(db_path: str | None = None, master: str | None = None, service_secret: str | None = None, previous: tuple = ()) -> Flask:
@@ -48,6 +48,7 @@ def create_app(db_path: str | None = None, master: str | None = None, service_se
     index = VectorIndex(refresh_seconds=float(os.getenv("STORE_INDEX_REFRESH", "0.5")))   # how stale a search may be after a write
     articles, users, audit = ArticleRepository(db, vault, index), UserRepository(db, vault), AuditRepository(db)
     extras.register(app, db, vault)
+    reports.register(app, db, vault)
     signer = ServiceSigner(service_secret or os.environ["SERVICE_SECRET"])
     log.info("store ready", extra={"fields": {"vectors_loaded": articles.load_index()}})
     app.extensions["store"] = {"db": db, "articles": articles, "users": users, "audit": audit, "index": index}

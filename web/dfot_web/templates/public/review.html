@@ -1,0 +1,3 @@
+{% extends "public/base.html" %}{% block title %}Community review{% endblock %}{% block content %}<h1>{{ x.title }}</h1>{% if done %}<p>Thank you, your response was counted.</p>{% endif %}
+<p>{{ x.key_text }}</p><h2>Main arguments</h2><ol>{% for p in x.propositions %}<li>{{ p }}</li>{% endfor %}</ol>
+<form method="post" class="panel"><h2>Is this convincing?</h2>{% for o in x.options %}<p><label><input type="radio" name="choice" value="{{ loop.index0 }}" required> {{ o }}</label></p>{% endfor %}<button>Send</button></form>{% endblock %}

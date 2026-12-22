@@ -1,0 +1,3 @@
+{% extends "public/base.html" %}{% block title %}{{ c.title }}{% endblock %}{% block content %}<h1>{{ c.title }}</h1><p class="meta">Investigation by {{ r.name }}. {{ r.validity }} source check(s) confirmed. Review risk {{ r.risk.score if r.risk else '?' }}/100.</p>
+<img src="/report/{{ rid }}/image" alt="" onerror="this.remove()" style="max-width:100%">
+{% include "public/report_body.html" %}{% endblock %}

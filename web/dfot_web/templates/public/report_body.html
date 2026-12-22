@@ -1,0 +1,10 @@
+{% if c.key_text %}<p><strong>{{ c.key_text }}</strong></p>{% endif %}
+{% if c.key_wave %}<p><a href="{{ c.key_wave }}" rel="noreferrer noopener">Key audio or video</a></p>{% endif %}
+<h2>Evidence cards</h2>{% for k in c.cards %}<section class="panel"><h3>Card {{ loop.index }}: {{ k.title }}</h3>
+<ul>{% for e in k.evidence %}<li>{% if e.cat %}<em>{{ e.cat }}</em>: {% endif %}{% if e.url %}<a href="{{ e.url }}" rel="noreferrer noopener">{{ e.url }}</a> {% endif %}{{ e.summary }}</li>{% endfor %}</ul>
+{% for label, key in [('Textbooks','textbooks'),('Field','field'),('Industry','industry'),('Corporate','corporate')] %}{% if k.sources[key] %}<p><strong>{{ label }}:</strong> {{ k.sources[key] }}</p>{% endif %}{% endfor %}
+{% if k.findings %}<ol>{% for f in k.findings %}<li>{{ f }}</li>{% endfor %}</ol>{% endif %}<p>{{ k.summary }}</p></section>{% endfor %}
+<h2>Defending the report</h2>{% for label, key in [('Summary','summary'),('Sources','sources'),('Strength','strength'),('Competitors','competitors'),('Contrast and compare','compare'),('Impact','impact'),('Mass media theory','media_theory'),('Crisis theory','crisis_theory'),('Criminology and penology theory','criminology')] %}{% if c.passes[key] %}<p><strong>{{ label }}:</strong> {{ c.passes[key] }}</p>{% endif %}{% endfor %}
+<h2>Conclusion</h2><ol>{% for p in c.conclusion.propositions %}<li>{{ p }}</li>{% endfor %}</ol>
+<p>Argument type: {{ c.conclusion.arg_type }}. Validity: {{ c.conclusion.validity }}. Scope: {{ c.conclusion.scope }}.</p><p>{{ c.conclusion.evidence }}</p>
+{% for u in c.conclusion.support %}<p><a href="{{ u }}" rel="noreferrer noopener">Supporting material {{ loop.index }}</a></p>{% endfor %}

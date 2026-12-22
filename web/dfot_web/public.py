@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 
 from .extras import add_public
+from .inv import add_public as add_inv_public
 from flask import Blueprint, Response, abort, render_template, request
 
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{2,90}$")
@@ -49,6 +50,7 @@ def make_public(core, cache, limiter, site):
         return page(f"art:{slug}", lambda: render_template("public/article.html", a=core.article(slug), a_slug=slug, verdict=core._json("GET", f"/v1/public/stream/{slug}")["choice"], x=core._json("GET", f"/v1/public/extras/{slug}")))
 
     add_public(bp, core)
+    add_inv_public(bp, core)
 
     @bp.get("/search")
     def search():

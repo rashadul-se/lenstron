@@ -1,0 +1,7 @@
+{% extends "staff/base.html" %}{% from "staff/report_macros.html" import flashbox with context %}
+{% block title %}Decision{% endblock %}
+{% block content %}<h1>Decision</h1>{{ flashbox() }}
+<p class="meta">Reports submitted by reporters wait here. Check the sources, legal affairs, label, theory, mass sentiment and risk, then publish the report as an article, send it back, or reject it.</p>
+<table><thead><tr><th>Report</th><th>Reporter</th><th>Section</th><th>Version</th><th>Submitted</th></tr></thead><tbody>
+{% for i in items %}<tr><td>{% if i.own %}{{ i.title }} <span class="sm">(yours: another editor decides)</span>{% else %}<a href="/staff/decision/{{ i.id }}">{{ i.title }}</a>{% endif %}</td><td>{{ i.author }}</td><td>{{ i.section|default('') }}</td><td>{{ i.version }}</td><td>{{ i.submitted|when }}</td></tr>
+{% else %}<tr><td colspan="5">No reports are waiting for a decision.</td></tr>{% endfor %}</tbody></table>{% endblock %}

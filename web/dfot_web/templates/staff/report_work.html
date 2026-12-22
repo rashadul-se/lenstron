@@ -1,0 +1,85 @@
+{% extends "staff/base.html" %}{% from "staff/report_macros.html" import csrf, flashbox, subnav, gitbar, media_view with context %}
+{% block title %}Develop report{% endblock %}
+{% block content %}{% set w = v.work %}{% set editable = v.state in ('draft', 'changes') %}
+<h1 id="top">{{ w.title or 'Untitled report' }}</h1>{{ subnav(v, tab) }}{{ flashbox() }}
+{% if error %}<p class="error" role="alert">{{ error }} Your text below is not lost: fix the problem and save again.</p>{% endif %}
+{{ gitbar(v) }}
+{% if v.desk_notes %}<div class="panel"><h2>Editor's notes: changes requested</h2><p>{{ v.desk_notes }}</p></div>{% endif %}
+{% if v.forked_from %}<p class="meta">Started from your reviewed report &ldquo;{{ v.forked_from.title }}&rdquo;.</p>{% endif %}
+{% if not editable %}<p class="error">This report is {{ v.state }}. It cannot be changed{% if v.state == 'submitted' %} while the editors decide{% endif %}. <a href="/staff/reports/{{ v.id }}/preview">Open the preview</a>.</p>
+{% else %}
+<form method="post" enctype="multipart/form-data" class="report" action="/staff/reports/{{ v.id }}">{{ csrf() }}
+<p><button name="action" value="save">Save working copy</button> <span class="sm">Saving keeps your edits as the working copy; a commit makes them a permanent step in the history. Add files one at a time: the form is limited to 1.5 MB per save.</span></p>
+
+<fieldset><legend>A &middot; Develop the report</legend>
+<label>Title <input name="title" maxlength="160" value="{{ w.title }}" required></label>
+<div class="cols"><label>Section <select name="section">{% for s in sections() %}<option{% if w.section == s %} selected{% endif %}>{{ s }}</option>{% endfor %}</select></label>
+<label>Sponsored amount estimate <input name="sponsored_amount" inputmode="decimal" value="{{ w.sponsored_amount|money if w.sponsored_amount else '' }}"></label>
+<label>Sponsor (required if an amount is given) <input name="sponsor" maxlength="120" value="{{ w.sponsor }}"></label></div>
+<p class="sm">Sponsored reports are always published with a &ldquo;Sponsored report&rdquo; label and the sponsor named. The amount stays internal.</p>
+<label>Key text (the lead: what is this report about?) <textarea name="key_text" rows="3" maxlength="800">{{ w.key_text }}</textarea></label>
+<div class="cols"><div><label>Key image (JPEG, PNG or WebP, up to 600 KB) <input type="file" name="key_image_file" accept="image/jpeg,image/png,image/webp"></label>
+<input type="hidden" name="key_image" value="{{ w.key_image }}">{{ media_view(v, w.key_image) }}</div>
+<div><label>Key wave: sound or video (MP3, WAV or MP4, up to 700 KB) <input type="file" name="key_wave_file" accept="audio/mpeg,audio/wav,video/mp4"></label>
+<input type="hidden" name="key_wave" value="{{ w.key_wave }}">{{ media_view(v, w.key_wave) }}</div></div>
+<label>Report text <textarea name="body" rows="18" maxlength="50000">{{ w.body }}</textarea></label>
+<details class="help"><summary>Formatting guide (the text box formats as you type these marks; use Preview to see the result)</summary>
+<p><code># Heading</code> &nbsp; <code>## Subheading</code> &nbsp; <code>**bold**</code> &nbsp; <code>*italic*</code> &nbsp; <code>- bullet</code> &nbsp; <code>1. numbered</code> &nbsp; <code>&gt; quote</code> &nbsp; <code>---</code> line &nbsp; <code>[text](https://link)</code></p>
+<p class="sm">Raw HTML is never run. The published article keeps the words and drops the marks.</p></details>
+<p><button name="action" value="preview" class="secondary">Save and preview</button></p></fieldset>
+
+<fieldset id="cards"><legend>B &middot; Chartered accountability: evidence cards</legend>
+<p class="sm">One card per claim or source. Each has evidence (category, link, summary), the sources behind it, up to three findings, and a summary.</p>
+<input type="hidden" name="cards" value="{{ w.cards|length }}">
+{% for c in w.cards %}{% set i = loop.index0 %}<div class="cardbox"><h3>Card {{ loop.index }} <button name="action" value="delcard-{{ i }}" class="secondary">Remove card</button></h3>
+<label>Card title <input name="c{{ i }}_title" maxlength="160" value="{{ c.title }}"></label>
+<h4>Evidence</h4><div class="cols"><label>Category <select name="c{{ i }}_category"><option value="">Choose…</option>{% for cat in options.categories %}<option{% if c.category == cat %} selected{% endif %}>{{ cat }}</option>{% endfor %}</select></label>
+<label>Link (https) <input name="c{{ i }}_url" maxlength="500" inputmode="url" value="{{ c.url }}"></label></div>
+<label>Summary of the evidence <textarea name="c{{ i }}_evidence" rows="3">{{ c.evidence }}</textarea></label>
+<h4>Sources <span class="sm">(one per line)</span></h4><div class="cols">
+<label>Text books <textarea name="c{{ i }}_textbooks" rows="3">{{ c.textbooks|join('\n') }}</textarea></label><label>Field (people and places) <textarea name="c{{ i }}_field" rows="3">{{ c.field|join('\n') }}</textarea></label>
+<label>Corporate <textarea name="c{{ i }}_corporate" rows="3">{{ c.corporate|join('\n') }}</textarea></label><label>Industry <textarea name="c{{ i }}_industry" rows="3">{{ c.industry|join('\n') }}</textarea></label></div>
+<label>Findings (up to three, one per line) <textarea name="c{{ i }}_findings" rows="3">{{ c.findings|join('\n') }}</textarea></label>
+<label>Card summary <textarea name="c{{ i }}_summary" rows="2">{{ c.summary }}</textarea></label></div>{% endfor %}
+<button name="action" value="addcard" class="secondary">Add a card</button> <a href="/staff/reports/{{ v.id }}/investigate">Investigate a claim to fill a card</a></fieldset>
+
+<fieldset><legend>C &middot; Defending the report</legend>
+<div class="cols"><div class="pass"><h3>First pass</h3><label>Summary <textarea name="d_summary" rows="3">{{ w.defence.summary }}</textarea></label>
+<label>Sources <textarea name="d_sources" rows="3">{{ w.defence.sources }}</textarea></label><label>Strength <textarea name="d_strength" rows="3">{{ w.defence.strength }}</textarea></label></div>
+<div class="pass"><h3>Second pass</h3><label>Competitors (who else reported this?) <textarea name="d_competitors" rows="4">{{ w.defence.competitors }}</textarea></label>
+<label>Contrast and compare <textarea name="d_contrast" rows="4">{{ w.defence.contrast }}</textarea></label></div>
+<div class="pass"><h3>Third pass</h3><label>Impact <textarea name="d_impact" rows="3">{{ w.defence.impact }}</textarea></label>
+<p><strong>Mass media theory</strong></p><div class="checks">{% for t in options.media_theories %}<label><input type="checkbox" name="media_theory" value="{{ t }}"{% if t in w.defence.media_theory %} checked{% endif %}>{{ t }}</label>{% endfor %}</div>
+<p><strong>Crisis theory</strong></p><div class="checks">{% for t in options.crisis_theories %}<label><input type="checkbox" name="crisis_theory" value="{{ t }}"{% if t in w.defence.crisis_theory %} checked{% endif %}>{{ t }}</label>{% endfor %}</div>
+<p><strong>Criminology and penology theory</strong></p><div class="checks">{% for t in options.crim_theories %}<label><input type="checkbox" name="crim_theory" value="{{ t }}"{% if t in w.defence.crim_theory %} checked{% endif %}>{{ t }}</label>{% endfor %}</div></div></div>
+
+<h3>Conclusion</h3>
+<label>List of propositional arguments (one per line) <textarea name="propositions" rows="4">{{ w.conclusion.propositions|join('\n') }}</textarea></label>
+<p><strong>Types of argument</strong></p><div class="checks">{% for t in options.argument_types %}<label><input type="checkbox" name="argument_types" value="{{ t }}"{% if t in w.conclusion.argument_types %} checked{% endif %}>{{ t }}</label>{% endfor %}</div>
+<div class="cols"><label>Truth and validity type <select name="validity"><option value="">Choose…</option>{% for t in options.validity_types %}<option{% if w.conclusion.validity == t %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+<label>Statements or full report <select name="form">{% for t in options.forms %}<option{% if w.conclusion.form == t %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label></div>
+<label>Evidence, not just references (one per line: what directly shows it) <textarea name="evidence" rows="3">{{ w.conclusion.evidence|join('\n') }}</textarea></label>
+<details class="help"><summary>Formal check of the argument (optional): the system tests validity with a truth table</summary>
+<p class="sm">Write premises with short names and <code>not</code>, <code>and</code>, <code>or</code>, <code>-&gt;</code> (implies), <code>&lt;-&gt;</code> (iff), for example <code>Late -&gt; Risk</code> and <code>Late</code>, concluding <code>Risk</code>. Validity is about form; the editor still checks the premises are true.</p>
+<label>Premises (one per line) <textarea name="formal_premises" rows="3">{{ w.conclusion.formal_premises|join('\n') }}</textarea></label>
+<label>Conclusion <input name="formal_conclusion" maxlength="300" value="{{ w.conclusion.formal_conclusion }}"></label></details>
+{% if v.logic.status != 'empty' %}<p class="{{ 'clean' if v.logic.status == 'valid' else 'dirty' }}">Formal check: {% if v.logic.status == 'valid' %}valid{% if not v.logic.consistent %}, but the premises contradict each other{% endif %}.{% elif v.logic.status == 'invalid' %}invalid. Counter-example: {% for k, x in v.logic.counter.items() %}{{ k }}={{ 'true' if x else 'false' }}{% if not loop.last %}, {% endif %}{% endfor %}.{% else %}{{ v.logic.error }}.{% endif %}</p>{% endif %}
+<p><strong>Support: pictures, sound, video</strong></p>
+{% for sid in w.conclusion.support %}<div class="rev"><label class="inline"><input type="checkbox" name="support" value="{{ sid }}" checked> keep this file</label>{{ media_view(v, sid) }}</div>{% endfor %}
+<label>Add a support file <input type="file" name="support_file" accept="image/jpeg,image/png,image/webp,audio/mpeg,audio/wav,video/mp4"></label>
+
+<h3>Requests</h3>
+<div class="cols"><label>Request payout when published <input name="payout" inputmode="decimal" value="{{ w.requests.payout|money if w.requests.payout else '' }}"></label></div>
+<div class="cols"><label>Community review poll: question <input name="poll_question" maxlength="200" value="{{ w.requests.poll_question }}"></label>
+<label>Poll options (2 to 6, one per line) <textarea name="poll_options" rows="3">{{ w.requests.poll_options|join('\n') }}</textarea></label>
+<label>Focused group: people to invite (one per line) <textarea name="focus_group" rows="3">{{ w.requests.focus_group|join('\n') }}</textarea></label></div></fieldset>
+
+<fieldset><legend>Commit, push and submit</legend>
+{% if v.changes %}<p><strong>Changed since the last commit:</strong> {% for c in v.changes %}<span class="tag">{{ c.field }} +{{ c.added }} &minus;{{ c.removed }}</span>{% endfor %} <a href="/staff/reports/{{ v.id }}/history">see the diff</a></p>{% endif %}
+<label>Commit message <input name="message" maxlength="500" placeholder="What changed and why"></label>
+<button name="action" value="commit">Commit</button> <button name="action" value="commit_push" class="secondary">Commit and push</button>
+<h3>Submit to the editors</h3>
+{% if v.problems %}<p class="dirty">Before you can submit:</p><ul class="tight">{% for p in v.problems %}<li>{{ p }}</li>{% endfor %}</ul>{% else %}<p class="clean">Everything required is filled in.</p>{% endif %}
+<p class="sm">Submitting needs a clean working copy, pushes the current branch, and sends the committed version to the Decision tab. After that this report is frozen until the editors decide.</p>
+<button name="action" value="submit">Submit to Decision</button></fieldset></form>
+{% endif %}{% endblock %}

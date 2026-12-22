@@ -1,0 +1,39 @@
+{% extends "staff/base.html" %}{% from "staff/report_macros.html" import csrf, flashbox, subnav, gitbar with context %}
+{% block title %}Report history{% endblock %}
+{% macro show(x) %}{% if x is string %}{{ x }}{% else %}{{ x|tojson }}{% endif %}{% endmacro %}
+{% macro git(op, label, cls='') %}<button name="op" value="{{ op }}" class="{{ cls }}">{{ label }}</button>{% endmacro %}
+{% block content %}<h1>{{ v.work.title or 'Report' }}: history</h1>{{ subnav(v, tab) }}{{ flashbox() }}{{ gitbar(v) }}
+{% set editable = v.state in ('draft', 'changes') %}
+{% if v.merging %}<div class="panel"><h2>Merging {{ v.merging.source }} into {{ v.branch }}</h2>
+{% for field, c in v.merging.conflicts.items() %}<div class="rev"><strong>Conflict in {{ field }}</strong><div class="cols"><div><p class="sm">Ours ({{ v.branch }})</p><pre>{{ show(c.ours) }}</pre></div><div><p class="sm">Theirs ({{ v.merging.source }})</p><pre>{{ show(c.theirs) }}</pre></div></div>
+<form method="post" action="/staff/reports/{{ v.id }}/git" class="actions">{{ csrf() }}<input type="hidden" name="next" value="history"><input type="hidden" name="op" value="resolve"><input type="hidden" name="field" value="{{ field }}">
+<button name="side" value="ours">Keep ours</button> <button name="side" value="theirs">Take theirs</button> <button name="side" value="keep" class="secondary">Keep my edit in the working copy</button></form></div>
+{% else %}<p class="ok">All conflicts resolved. Commit on the Develop page to finish the merge.</p>{% endfor %}
+<form method="post" action="/staff/reports/{{ v.id }}/git">{{ csrf() }}<input type="hidden" name="next" value="history">{{ git('merge_abort', 'Abort the merge', 'danger') }}</form></div>{% endif %}
+
+{% if editable %}<div class="cols">
+<form method="post" action="/staff/reports/{{ v.id }}/git" class="panel">{{ csrf() }}<input type="hidden" name="next" value="history"><input type="hidden" name="op" value="branch"><h2>New branch</h2>
+<label>Name <input name="name" maxlength="39" pattern="[a-z0-9][a-z0-9._-]*" placeholder="alt-headline" required></label><label class="inline"><input type="checkbox" name="switch" value="1" checked> switch to it</label><button>Create branch</button></form>
+<form method="post" action="/staff/reports/{{ v.id }}/git" class="panel">{{ csrf() }}<input type="hidden" name="next" value="history"><input type="hidden" name="op" value="tag"><h2>Tag the current commit</h2>
+<label>Name <input name="name" maxlength="39" pattern="[a-z0-9][a-z0-9._-]*" placeholder="v1-reviewed" required></label><button>Create tag</button><p class="sm">Tags are permanent and cannot be moved.</p></form>
+<form method="post" action="/staff/reports/{{ v.id }}/git" class="panel">{{ csrf() }}<input type="hidden" name="next" value="history"><h2>Newsroom copy and working copy</h2>
+{{ git('push', 'Push ' ~ v.branch) }} {{ git('discard', 'Discard uncommitted changes', 'secondary') }}<p class="sm">Pushing is fast-forward only: history is never rewritten.</p></form></div>{% endif %}
+
+<h2>Branches</h2><table><thead><tr><th>Branch</th><th>Commit</th><th>Newsroom copy</th><th></th></tr></thead><tbody>
+{% for b in v.branches %}<tr><td><code>{{ b.name }}</code>{% if b.current %} <span class="badge">current</span>{% endif %}</td><td class="hash">{{ b.hash[:8] }}</td><td>{% if b.pushed %}up to date{% elif b.remote %}{{ b.ahead }} commit(s) ahead{% else %}not pushed{% endif %}</td>
+<td>{% if editable %}<form method="post" action="/staff/reports/{{ v.id }}/git" class="inline-form">{{ csrf() }}<input type="hidden" name="next" value="history"><input type="hidden" name="name" value="{{ b.name }}"><input type="hidden" name="source" value="{{ b.name }}"><input type="hidden" name="branch" value="{{ b.name }}">
+{% if not b.current %}{{ git('checkout', 'Switch to', 'secondary') }} {{ git('merge', 'Merge into ' ~ v.branch, 'secondary') }} {{ git('branch_delete', 'Delete', 'secondary') }}{% endif %} {{ git('push', 'Push', 'secondary') }}</form>{% endif %}</td></tr>{% endfor %}</tbody></table>
+{% if v.tags %}<p>Tags: {% for n, h in v.tags.items() %}<span class="tag">{{ n }} &rarr; {{ h[:8] }}</span>{% endfor %}</p>{% endif %}
+
+<h2>Compare</h2><form method="get" class="actions"><label class="inline">From <input name="a" value="{{ a }}" list="revs" size="14"></label> <label class="inline">to <input name="b" value="{{ b }}" list="revs" size="14"></label>
+<datalist id="revs"><option value="work"><option value="head">{% for x in v.branches %}<option value="{{ x.name }}">{% endfor %}{% for n in v.tags %}<option value="{{ n }}">{% endfor %}{% for c in log %}<option value="{{ c.hash }}">{% endfor %}</datalist><button class="secondary">Show differences</button></form>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% for c in diff or [] %}<h3>{{ c.field }} <span class="sm">+{{ c.added }} &minus;{{ c.removed }}</span></h3><div class="diff">{% for l in c.lines %}<span class="{{ 'add' if l.startswith('+') else 'del' if l.startswith('-') else 'hunk' if l.startswith('@@') else '' }}">{{ l }}</span>
+{% endfor %}</div>{% else %}{% if diff is not none %}<p class="sm">No differences.</p>{% endif %}{% endfor %}
+
+<h2>Log of {{ v.branch }}</h2><table><thead><tr><th>Commit</th><th>Message</th><th>When</th><th></th></tr></thead><tbody>
+{% for c in log %}<tr><td class="hash">{{ c.short }}{% if c.merge %} <span class="tag">merge</span>{% endif %}</td><td>{{ c.message }} {% for r in c.refs %}<span class="tag">{{ r }}</span>{% endfor %}</td><td>{{ c.at|when }}</td>
+<td>{% if editable and not loop.first %}<form method="post" action="/staff/reports/{{ v.id }}/git" class="inline-form">{{ csrf() }}<input type="hidden" name="next" value="history"><input type="hidden" name="to" value="{{ c.hash }}">{{ git('revert', 'Restore this version', 'secondary') }}</form>{% endif %}
+<a href="/staff/reports/{{ v.id }}/history?a={{ c.hash }}&amp;b=work">diff to working copy</a></td></tr>{% else %}<tr><td colspan="4">No commits yet.</td></tr>{% endfor %}</tbody></table>
+<p class="sm">Restoring adds a new commit with the old content; nothing is deleted from the history. Every commit is identified by a hash of its content, so the editors can confirm the history was not changed.</p>
+{% endblock %}

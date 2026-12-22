@@ -1,3 +1,19 @@
-{% extends "staff/base.html" %}{% block content %}<h1>Investigations</h1>
-<form method="post" class="wide"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><label>Title <input name="title" required maxlength="160"></label><label>Sponsored amount estimate <input name="sponsor" inputmode="decimal"></label><label>Key text <textarea name="key_text" rows="3"></textarea></label><button>Initiate report</button></form>
-<table><tbody>{% for r in x.rows %}<tr><td><a href="/staff/reports/{{ r.id }}">{{ r.title }}</a></td><td>{{ r.name }}</td><td>{{ r.status }}</td></tr>{% else %}<tr><td>No reports yet.</td></tr>{% endfor %}</tbody></table>{% endblock %}
+{% extends "staff/base.html" %}{% from "staff/report_macros.html" import csrf, flashbox with context %}
+{% block title %}Reporter{% endblock %}
+{% block content %}<h1>Reporter</h1>{{ flashbox() }}
+<p class="meta">Develop a report like a codebase: commit, branch, merge and push it, then submit it to the editors' Decision tab.
+{% if record.reports %}Your track record: <strong>{{ record.published }}</strong> published of {{ record.reports }} reviewed, average impression score <strong>{{ record.average if record.average is not none else 'n/a' }}</strong>.{% else %}Your impression score appears here after your first report is reviewed.{% endif %}</p>
+<nav class="tabs"><a href="/staff/reports?tab=develop"{% if tab == 'develop' %} class="on"{% endif %}>Develop ({{ groups.develop|length }})</a>
+<a href="/staff/reports?tab=decision"{% if tab == 'decision' %} class="on"{% endif %}>With the editors ({{ groups.decision|length }})</a>
+<a href="/staff/reports?tab=archive"{% if tab == 'archive' %} class="on"{% endif %}>Reviewed archive ({{ groups.archive|length }})</a></nav>
+{% if tab == 'develop' %}
+<form method="post" action="/staff/reports/new" class="wide">{{ csrf() }}<h2>Start a report <span class="sm">(like <code>git init</code>)</span></h2>
+<label>Title <input name="title" maxlength="160" required minlength="5"></label>
+{% if groups.archive %}<label>Start from one of your reviewed reports (optional, like a fork) <select name="fork"><option value="">A blank report</option>{% for i in groups.archive if i.state == 'reviewed' %}<option value="{{ i.id }}">{{ i.title }} (impression {{ i.impression }})</option>{% endfor %}</select></label>{% endif %}
+<button>Initiate report</button></form>
+{% endif %}
+<table><thead><tr><th>Report</th><th>Status</th><th>Branch</th>{% if tab == 'archive' %}<th>Impression</th>{% endif %}<th>Updated</th></tr></thead><tbody>
+{% for i in groups[tab] %}<tr><td><a href="/staff/reports/{{ i.id }}{{ '/preview' if tab != 'develop' else '' }}">{{ i.title or i.id }}</a></td><td><span class="badge {{ i.state }}">{{ i.state }}</span></td><td><code>{{ i.branch }}</code></td>
+{% if tab == 'archive' %}<td>{% if i.impression is not none %}<meter min="0" max="100" low="40" high="70" optimum="100" value="{{ i.impression }}"></meter> {{ i.impression }}{% endif %}</td>{% endif %}<td>{{ i.updated|when }}</td></tr>
+{% else %}<tr><td colspan="5">{{ {'develop': 'No reports in progress. Start one above.', 'decision': 'Nothing is waiting with the editors.', 'archive': 'No reviewed reports yet.'}[tab] }}</td></tr>{% endfor %}</tbody></table>
+{% endblock %}

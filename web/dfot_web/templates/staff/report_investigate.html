@@ -1,0 +1,18 @@
+{% extends "staff/base.html" %}{% from "staff/report_macros.html" import csrf, flashbox, subnav, gitbar with context %}
+{% block title %}Investigate{% endblock %}
+{% block content %}<h1>{{ v.work.title or 'Report' }}: investigate</h1>{{ subnav(v, tab) }}{{ flashbox() }}
+<p class="meta">Type a claim, a question or a topic. The system lists the claims to check, the questions to ask, the kind of evidence that would settle each, legal flags, the loudness of the wording, and related stories in our archive. It does not decide what is true and sends nothing anywhere except to the one https page you name.</p>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<form method="post" class="wide">{{ csrf() }}<label>What do you want to investigate? <textarea name="prompt" rows="6" maxlength="8000" required placeholder="Paste a claim, a quote or a question, for example: The ministry says 4,000 families were moved to shelters by Tuesday.">{{ prompt }}</textarea></label>
+<label>An https page to read as well (optional) <input name="url" inputmode="url" value="{{ url }}" placeholder="https://"></label><button>Investigate</button></form>
+{% if result %}<h2>Claims to check ({{ result.claims|length }})</h2>
+{% if result.page %}<p class="sm">Read page: {{ result.page.title or result.page.url }} ({{ result.page.words }} words)</p>{% endif %}
+{% for c in result.claims %}<div class="cardbox"><p><strong>{{ c.text }}</strong></p><p>{% for t in c.tags %}<span class="tag">{{ t }}</span>{% endfor %}</p>
+<p class="sm">Ask:</p><ul class="tight">{% for q in c.questions %}<li>{{ q }}</li>{% endfor %}</ul><p class="sm">Best evidence: {{ c.card.category }}</p>
+{% if v.state in ('draft', 'changes') %}<form method="post" action="/staff/reports/{{ v.id }}/card">{{ csrf() }}{% for k in ('title', 'category', 'url', 'evidence') %}<input type="hidden" name="{{ k }}" value="{{ c.card[k] }}">{% endfor %}<button class="secondary">Add as an evidence card</button></form>{% endif %}</div>
+{% else %}<p>No checkable claims were found in that text. Add numbers, names, quotes or attributions and try again.</p>{% endfor %}
+<h2>Wording</h2><dl class="facts"><dt>Loaded language</dt><dd>{{ result.language.loaded.label }} ({{ result.language.loaded.score }})</dd><dt>Stress</dt><dd><meter min="0" max="100" low="34" high="60" optimum="0" value="{{ result.language.stress }}"></meter> {{ result.language.stress }}<br><span class="sm">{{ result.language.stress_note }}</span></dd>
+<dt>Mass sentiment</dt><dd><meter min="0" max="100" low="34" high="60" optimum="0" value="{{ result.language.sentiment }}"></meter> {{ result.language.sentiment }}<br><span class="sm">{{ result.language.sentiment_note }}</span></dd></dl>
+<h2>Legal flags</h2>{% for f in result.legal %}<p><span class="tag">{{ f.area }}</span> {{ f.note }}</p>{% else %}<p>No legal flags were raised by the wording. The editors still run the full legal check.</p>{% endfor %}
+<h2>Related stories already published</h2><ul>{% for s in result.similar %}<li><a href="/a/{{ s.slug }}">{{ s.title }}</a></li>{% else %}<li>None found.</li>{% endfor %}</ul>
+<p class="sm">{{ result.limits }}</p>{% endif %}{% endblock %}

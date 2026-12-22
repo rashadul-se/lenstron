@@ -1,0 +1,17 @@
+{% extends "staff/base.html" %}{% from "staff/report_macros.html" import csrf, flashbox, subnav, gitbar, media_view with context %}
+{% block title %}Preview{% endblock %}
+{% block content %}{% set v = p.view %}{% set w = v.work %}<h1>{{ w.title }}</h1>{{ subnav(v, tab) }}{{ flashbox() }}{{ gitbar(v) }}
+{% if v.archive %}<div class="panel"><h2>Reviewed: {{ v.archive.decision }}</h2><p>Impression score <span class="big">{{ v.archive.impression.score }}</span> / 100 {% if v.archive.slug %}&middot; <a href="/a/{{ v.archive.slug }}">read the published article</a>{% endif %}</p>
+<ul class="tight">{% for x in v.archive.impression.parts %}<li>{{ x.name }}: {{ x.points }}</li>{% endfor %}</ul></div>{% endif %}
+<p class="meta">{{ w.section }} &middot; {{ v.owner_name }}{% if w.sponsor %} &middot; <strong>Sponsored report</strong> supported by {{ w.sponsor }}{% endif %}</p>
+{{ media_view(v, w.key_image) }}{% if w.key_text %}<p><strong>{{ w.key_text }}</strong></p>{% endif %}{{ media_view(v, w.key_wave) }}
+<div class="report-text">{{ w.body|md }}</div>
+<h2>Evidence cards</h2>{% for c in w.cards %}<div class="cardbox"><h3>{{ loop.index }}. {{ c.title or 'Untitled card' }}</h3><p><span class="tag">{{ c.category or 'no category' }}</span>{% if c.url %} <a href="{{ c.url }}" rel="noreferrer nofollow" target="_blank">{{ c.url }}</a>{% endif %}</p><p>{{ c.evidence }}</p>
+{% for k, label in (('textbooks', 'Text books'), ('field', 'Field'), ('corporate', 'Corporate'), ('industry', 'Industry'), ('findings', 'Findings')) %}{% if c[k] %}<p class="sm">{{ label }}</p><ul class="tight">{% for x in c[k] %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}{% endfor %}{% if c.summary %}<p><em>{{ c.summary }}</em></p>{% endif %}</div>{% endfor %}
+<h2>Defence</h2><dl class="facts"><dt>Summary</dt><dd>{{ w.defence.summary }}</dd><dt>Sources</dt><dd>{{ w.defence.sources }}</dd><dt>Strength</dt><dd>{{ w.defence.strength }}</dd><dt>Competitors</dt><dd>{{ w.defence.competitors }}</dd><dt>Contrast</dt><dd>{{ w.defence.contrast }}</dd><dt>Impact</dt><dd>{{ w.defence.impact }}</dd>
+<dt>Theories</dt><dd>{% for t in w.defence.media_theory + w.defence.crisis_theory + w.defence.crim_theory %}<span class="tag">{{ t }}</span>{% endfor %}</dd></dl>
+<h2>Conclusion</h2><ol>{% for x in w.conclusion.propositions %}<li>{{ x }}</li>{% endfor %}</ol><p class="sm">{{ w.conclusion.argument_types|join(', ') }}{% if w.conclusion.validity %} &middot; {{ w.conclusion.validity }}{% endif %} &middot; {{ w.conclusion.form }}</p>
+{% if w.conclusion.evidence %}<p><strong>Evidence</strong></p><ul class="tight">{% for x in w.conclusion.evidence %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}{% for sid in w.conclusion.support %}{{ media_view(v, sid) }}{% endfor %}
+<h2>Risk preview</h2><p class="meta">What the editors will see: {{ p.risk.band }} risk, score <strong>{{ p.risk.score }}</strong>. Lower is better. The evidence and legal parts improve once the editors finish their checks.</p>
+{% for x in p.risk.parts %}<p>{{ x.name }} <meter min="0" max="100" low="34" high="60" optimum="0" value="{{ x.value }}"></meter><span class="sm">{{ x.note }}</span></p>{% endfor %}
+{% endblock %}

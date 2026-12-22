@@ -1,0 +1,18 @@
+{% macro csrf() %}<input type="hidden" name="csrf" value="{{ csrf_token() }}">{% endmacro %}
+{% macro flashbox() %}{% if flash %}<p class="{{ 'error' if flash.error else 'ok' }}" role="{{ 'alert' if flash.error else 'status' }}">{{ flash.text }}</p>{% endif %}{% endmacro %}
+{% macro subnav(v, tab) %}<nav class="tabs" aria-label="Report">
+<a href="/staff/reports">&larr; All reports</a>
+<a href="/staff/reports/{{ v.id }}"{% if tab == 'work' %} class="on"{% endif %}>Develop</a>
+<a href="/staff/reports/{{ v.id }}/history"{% if tab == 'history' %} class="on"{% endif %}>History (git)</a>
+<a href="/staff/reports/{{ v.id }}/investigate"{% if tab == 'investigate' %} class="on"{% endif %}>Investigate</a>
+<a href="/staff/reports/{{ v.id }}/preview"{% if tab == 'preview' %} class="on"{% endif %}>Preview</a></nav>{% endmacro %}
+{% macro gitbar(v) %}<div class="gitbar"><span class="badge {{ v.state }}">{{ v.state }}</span>
+<span>branch <code>{{ v.branch }}</code>{% if v.head %} at <code>{{ v.head[:8] }}</code>{% else %} (no commits yet){% endif %}</span>
+<span class="{{ 'dirty' if v.dirty else 'clean' }}">{% if v.merging %}merging {{ v.merging.source }}{% elif v.unborn %}uncommitted: first commit pending{% elif v.dirty %}{{ v.changes|length }} changed field(s) not committed{% else %}working copy clean{% endif %}</span>
+{% set rm = v.remotes.get(v.branch) %}<span>{% if rm and rm == v.head %}pushed{% elif rm %}ahead of the newsroom copy{% else %}not pushed yet{% endif %}</span>
+<span>{{ v.commits }} commit{{ '' if v.commits == 1 else 's' }}</span></div>{% endmacro %}
+{% macro media_view(v, mid) %}{% set m = (v.media|selectattr('id', 'equalto', mid)|list|first) if mid else none %}{% if m %}
+{% if m.kind == 'image' %}<img class="thumb" src="/staff/reports/{{ v.id }}/media/{{ m.id }}" alt="{{ m.name }}">
+{% elif m.kind == 'audio' %}<audio controls preload="none" src="/staff/reports/{{ v.id }}/media/{{ m.id }}"></audio>
+{% else %}<video controls preload="none" width="320" src="/staff/reports/{{ v.id }}/media/{{ m.id }}"></video>{% endif %}
+<span class="sm">{{ m.name }} · {{ (m.size / 1000)|round|int }} KB</span>{% endif %}{% endmacro %}

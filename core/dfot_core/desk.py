@@ -39,12 +39,6 @@ def register(app, client, store, news, staff):
         claims = call("GET", "/v1/meta/payout")
         stories = {i["slug"]: i["head"]["title"] if "head" in i else i.get("title", i["slug"])
                    for i in store.list_articles(("published",), limit=100)["items"]}
-        def info(slug):
-            if slug.startswith("inv-"):
-                r = call("GET", "/v1/meta/inv").get(slug[4:])
-                return (r["owner"], r["status"] in ("published", "archived")) if r else (0, False)
-            a = store.get_article(slug)
-            return (call("GET", f"/v1/extras/{slug}")["owner"] if a else 0), bool(a) and a["status"] == "published"
         owner = lambda slug: call("GET", f"/v1/extras/{slug}")["owner"]
         if request.method == "POST":
             d = request.get_json(force=True)
@@ -52,7 +46,7 @@ def register(app, client, store, news, staff):
             old = claims.get(slug)
             if step == "claim":
                 amount = d.get("amount")
-                holder = info(slug)[0]
+                holder = owner(slug) if store.get_article(slug) else 0
                 if holder != me and not (holder is None and slug in stories):
                     raise PolicyError("you can claim only your own story")
                 if not isinstance(amount, int) or not 0 < amount < 10**13:
@@ -67,7 +61,7 @@ def register(app, client, store, news, staff):
                 if old["uid"] == me and g.actor["role"] != "admin":
                     raise PermissionError("someone else must handle your own claim")
                 before, after, kind = moves[step]
-                if step == "approve" and not info(slug)[1]:
+                if step == "approve" and (store.get_article(slug) or {}).get("status") != "published":
                     raise PolicyError("publish the story before approving its payout")
                 body = {"slug": slug, "expect": [before], "data": {**old, "status": after}}
                 if kind:
@@ -78,5 +72,5 @@ def register(app, client, store, news, staff):
         for slug in {**stories, **claims}:
             claim = claims.get(slug)
             if editor and claim or claim and claim["uid"] == me or slug in stories and owner(slug) in (None, me):
-                rows.append({"slug": slug, "title": stories.get(slug, slug), "claim": claim, "published": slug in stories or info(slug)[1]})
+                rows.append({"slug": slug, "title": stories.get(slug, slug), "claim": claim, "published": slug in stories or (store.get_article(slug) or {}).get("status") == "published"})
         return jsonify(rows=rows, editor=editor)

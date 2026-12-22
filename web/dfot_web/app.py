@@ -5,9 +5,11 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from flask import Flask, Response, g, render_template, request
+from markupsafe import Markup
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from dfot_common.cache import RateLimiter, TTLCache
+from dfot_common import markup, report_choices as rc
 from dfot_common.logs import setup
 from dfot_common.signing import ServiceSigner
 from dfot_common.transport import SignedClient
@@ -20,6 +22,16 @@ from .staff import make_staff
 
 COLOURS = {"far_left": "#1d4ed8", "left": "#60a5fa", "centre": "#9ca3af", "right": "#f87171", "far_right": "#b91c1c"}
 LABELS = {"far_left": "Far left", "left": "Left", "centre": "Centre", "right": "Right", "far_right": "Far right"}
+
+
+def render_markup(text: str) -> Markup:
+    """The report text box language, escaped first by render_html, so the result is safe to mark as HTML."""
+    return Markup(markup.render_html(text))  # noqa: S704  # nosec B704
+
+
+def options() -> dict:
+    return {"categories": rc.EVIDENCE_CATEGORIES, "media_theories": rc.MEDIA_THEORIES, "crisis_theories": rc.CRISIS_THEORIES, "crim_theories": rc.CRIM_THEORIES,
+            "argument_types": rc.ARGUMENT_TYPES, "validity_types": rc.VALIDITY_TYPES, "forms": rc.FORMS}
 
 
 def create_app(core_client: SignedClient | CoreClient | None = None, service_secret: str | None = None, web_secret: str | None = None) -> Flask:
@@ -59,7 +71,7 @@ def create_app(core_client: SignedClient | CoreClient | None = None, service_sec
             x += w
         return out
 
-    app.jinja_env.filters.update(when=when, segments=segments)
+    app.jinja_env.filters.update(when=when, segments=segments, md=render_markup, money=lambda c: f"{(c or 0) / 100:,.2f}")
     app.jinja_env.globals.update(site_name=site, sections=sections, morse_tree=morse_tree.render, newsroom_tz=str(tz))
 
     app.register_blueprint(make_public(core, TTLCache(max_items=1024, ttl=30), RateLimiter(240, 60), site))

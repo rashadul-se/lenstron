@@ -14,9 +14,9 @@ class Policy:
     __SECTIONS = ("National", "World", "Business", "Sports", "Tech", "Culture", "Opinion")
     __PERMISSIONS = {
         "reader": frozenset(),
-        "reporter": frozenset({"submit"}),
-        "editor": frozenset({"submit", "queue", "publish", "archive"}),
-        "admin": frozenset({"submit", "queue", "publish", "archive", "users", "audit", "stats"}),
+        "reporter": frozenset({"submit", "report"}),
+        "editor": frozenset({"submit", "queue", "publish", "archive", "report", "decide"}),
+        "admin": frozenset({"submit", "queue", "publish", "archive", "users", "audit", "stats", "report", "decide"}),
     }
     __FLOW = {"draft": {"review", "archived"}, "review": {"draft", "published", "archived"}, "published": {"archived"}, "archived": {"draft"}}
     __LOCK_AFTER, __LOCK_MINUTES, __SESSION_HOURS = 5, 15, 8

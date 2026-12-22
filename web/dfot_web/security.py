@@ -8,7 +8,7 @@ import secrets
 from flask import Request, Response
 
 CSP = ("default-src 'none'; style-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; "
-       "base-uri 'none'; font-src 'self'; connect-src 'self'")
+       "base-uri 'none'; font-src 'self'; connect-src 'self'; media-src 'self'")
 
 
 def apply_headers(resp: Response, req: Request, private: bool) -> Response:

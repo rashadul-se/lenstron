@@ -30,7 +30,7 @@ COOKIE = "dfot_staff"
 
 
 from .extras import add_staff
-from .inv import add_staff as add_inv_staff
+from .reports import add_reports
 
 
 def make_staff(core, csrf, secure, login_limiter, roles, tz):
@@ -151,7 +151,7 @@ def make_staff(core, csrf, secure, login_limiter, roles, tz):
         return render_template("staff/article_form.html", error=error, f={**request.form.to_dict(), "images": [{"url": u, "caption": c} for u, c in zip(request.form.getlist("image_url"), request.form.getlist("image_caption"))]})
 
     add_staff(bp, signed_in, core)
-    add_inv_staff(bp, signed_in, core)
+    add_reports(bp, signed_in, core, secure)
 
     @bp.route("/payload", methods=["GET", "POST"])
     @signed_in

@@ -84,3 +84,7 @@ and the three tiers working together).
 - Vector search is exact and in memory: fine up to a few hundred thousand articles; larger needs an approximate index.
 - Political stream, Dewey codes and the summary are automatic and English-oriented; editors cannot edit them in this version.
 - Readers have no accounts. The 100,000-user figure is the capacity of the user table (tested), used for staff, members and future reader features.
+
+## Reporter and Decision tabs
+
+Reporters develop reports with git-style history (commit, branch, merge, tag, push) and submit them to the editors' Decision tab, where sources, legal affairs, label, theory and risk are checked before an article is published. See [docs/REPORTS.md](docs/REPORTS.md).

@@ -9,6 +9,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "common"))
 from dfot_common.signing import ServiceSigner  # noqa: E402
 from dfot_common.transport import SignedClient  # noqa: E402
 
+if len(sys.argv) != 2 or not Path(sys.argv[1]).is_file():
+    sys.exit("usage: post_payload.py payloads/submission.sample.xml")
+missing = [k for k in ("CORE_URL", "SERVICE_SECRET", "STAFF_EMAIL", "STAFF_PASSWORD") if k not in os.environ]
+if missing:
+    sys.exit("set these in the environment first: " + ", ".join(missing))
 client = SignedClient(os.environ["CORE_URL"], ServiceSigner(os.environ["SERVICE_SECRET"]))
 status, data = client.json("POST", "/v1/staff/login", {"email": os.environ["STAFF_EMAIL"], "password": os.environ["STAFF_PASSWORD"]})
 if status != 200:
@@ -16,3 +21,4 @@ if status != 200:
 status, body = client.request("POST", "/v1/staff/articles", None, Path(sys.argv[1]).read_bytes(), "application/xml",
                               {"Authorization": "Bearer " + data["token"]})
 print(status, body.decode())
+sys.exit(0 if status < 300 else 1)             # a refused payload is a failure for scripts and CI

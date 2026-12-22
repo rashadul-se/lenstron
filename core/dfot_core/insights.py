@@ -90,7 +90,9 @@ def register(app, client, store, news, staff):
             political += bool(pct)
             for k, v in pct.items():
                 stream[k] = stream.get(k, 0) + v
-        return jsonify(total=listing["total"], stories=stories, political=political,
+        done = [r for r in client.json("GET", "/v1/meta/inv", None, None)[1].values() if r["status"] in ("published", "archived") and r.get("final")]
+        reports = [{"title": r["content"]["title"], "name": r["name"], "risk": r["final"]["score"], "impression": r["final"]["impression"], "status": r["status"]} for r in done]
+        return jsonify(reports=reports, total=listing["total"], stories=stories, political=political,
                        reporters=[{"name": k, "stories": v[0], "words": v[1], "score": round(v[2] / v[0])} for k, v in authors.items()],
                        keywords=sorted(keywords.items(), key=lambda x: -x[1])[:15], emotions=list(emotions.items()),
                        stream=[(k.replace("_", " "), round(v / political)) for k, v in stream.items()])

@@ -8,10 +8,13 @@ enforces (owner only, clean working copy before switching branch, fast-forward-o
     $EDITOR r-1a2b3c4d5e.md
     python scripts/report_cli.py save r-1a2b3c4d5e --body r-1a2b3c4d5e.md
     python scripts/report_cli.py commit r-1a2b3c4d5e -m "First draft"
+    python scripts/report_cli.py advance r-1a2b3c4d5e first -m "Two sources agree"   # first|second|third|conclusion: commit a pass, open the next
+    python scripts/report_cli.py map r-1a2b3c4d5e --mode entities                    # the story map as a weighted list
     python scripts/report_cli.py branch r-1a2b3c4d5e alt-lead --switch
     python scripts/report_cli.py checkout|merge|resolve|revert|tag|push|discard|log|diff|status|submit ...
     python scripts/report_cli.py investigate r-1a2b3c4d5e "The ministry says 4,000 families were moved" [--url https://...]
-Editors also have:  queue | pack RID | decide RID publish|changes|reject --notes "..." [--override "reason"]"""
+Editors also have:  queue | pack RID | decide RID publish|changes|reject --notes "..." [--override "reason"]
+                    clock | requests | nr-pull|nr-push|nr-publish|nr-hold|nr-release QID | analytics --period month --view published"""
 from __future__ import annotations
 
 import argparse
@@ -78,8 +81,20 @@ def build_parser() -> argparse.ArgumentParser:
     cmd("discard", rid, help="reset the working copy to the last commit")
     cmd("log", rid, ("--branch", {"default": ""}))
     cmd("diff", rid, ("a", {"nargs": "?", "default": "head"}), ("b", {"nargs": "?", "default": "work"}), help="revisions: work, head, a branch, a tag, origin/<branch>, submitted or a hash")
+    cmd("advance", rid, ("stage", {"choices": ["first", "second", "third", "conclusion"]}), ("-m", {"dest": "message", "required": True}),
+        help="commit one pass with a commit line and open the next (the same rule as the Move on button)")
+    cmd("map", rid, ("--mode", {"default": "", "choices": ["", "weight", "entities", "characters", "words"]}), ("--words", {"default": ""}), ("--top", {"default": 12, "type": int}),
+        help="the story map as a list: nodes weighted by Shannon diversity")
     cmd("submit", rid, help="send the committed report to the Decision tab")
     cmd("investigate", rid, ("prompt", {}), ("--url", {"default": ""}))
+    cmd("clock", help="editors: pick time or hibernating, and the time left")
+    cmd("requests", ("--state", {"default": "request", "choices": ["request", "response", "ready", "hold"]}), help="editors: the newsroom's request book")
+    for name, h in (("pull", "pull a request into the response dock"), ("push", "push a reviewed case to the publish table"), ("publish", "publish a pushed case"),
+                    ("release", "release a request from hold")):
+        cmd("nr-" + name, ("qid", {"help": "request id, like q-1a2b3c4d5e"}), help="editors: " + h)
+    cmd("nr-hold", ("qid", {}), ("-m", {"dest": "reason", "required": True}), help="editors: put a request on hold with a reason")
+    cmd("analytics", ("--period", {"default": "day", "choices": ["day", "month", "quarter", "year"]}), ("--view", {"default": "all", "choices": ["all", "request", "response", "published"]}),
+        ("--since", {"default": ""}), ("--until", {"default": ""}), help="editors: requests, responses and publications by period")
     cmd("queue", help="editors: reports waiting for a decision")
     cmd("pack", rid, help="editors: the review pack (risk score, blockers, outreach)")
     cmd("decide", rid, ("action", {"choices": ["publish", "changes", "reject"]}), ("--notes", {"default": ""}), ("--override", {"default": ""}))
@@ -143,6 +158,15 @@ def run(args, api: Api) -> int:
             print(f"{e['short']}{' merge' if e['merge'] else ''}  {e['at']}  {e['message']}{refs}")
     elif c == "diff":
         show_changes(api("GET", base + "/diff", params={"a": args.a, "b": args.b})["items"])
+    elif c == "advance":
+        print(api("POST", base + "/advance", {"stage": args.stage, "message": args.message})["message"])
+    elif c == "map":
+        params = {k: v for k, v in (("mode", args.mode), ("words", args.words), ("top", args.top)) if v}
+        m = api("GET", base + "/map", params=params)
+        d = m["diversity"]
+        print(f"mode {m['mode']}: {m['note']}\nShannon H {d['H']}, evenness {d['evenness']}, effective words {d['effective']} of {d['distinct']}")
+        for n in m["nodes"]:
+            print(f"  {n['weight']:.2f}  {n['label']}  ({n['count']} mentions, {n['degree']} links)")
     elif c == "submit":
         print(api("POST", base + "/submit")["message"])
     elif c == "investigate":
@@ -156,6 +180,23 @@ def run(args, api: Api) -> int:
         lg = r["language"]
         print(f"wording: loaded {lg['loaded']['label']}, stress {lg['stress']}, mass sentiment {lg['sentiment']}")
         print(r["limits"])
+    elif c == "clock":
+        k = api("GET", "/v1/staff/newsroom")["clock"]
+        print(f"{k['mode']}: {k['left']} left until {k['next_change']} ({k['tz']}, now {k['now']}). Pick time {k['opens']} to {k['closes']}.")
+    elif c == "requests":
+        for q in api("GET", "/v1/staff/newsroom")[args.state]:
+            print(f"{q['id']}  {q['kind']:<14} {q['arrived']}  {q['data'].get('reporter_name', ''):<18} {q['data'].get('headline', '')}")
+    elif c.startswith("nr-"):
+        act = c[3:]
+        payload = {"reason": args.reason} if act == "hold" else {}
+        r = api("POST", f"/v1/staff/newsroom/requests/{args.qid}/{act}", payload)
+        print(r.get("message") or json.dumps(r))
+    elif c == "analytics":
+        d = api("GET", "/v1/staff/newsroom/analytics", params={k: v for k, v in (("period", args.period), ("view", args.view), ("since", args.since), ("until", args.until)) if v})
+        print("period".ljust(12) + "".join(col.rjust(11) for col in d["columns"]))
+        for row in d["rows"]:
+            print(row["period"].ljust(12) + "".join(str(row[col]).rjust(11) for col in d["columns"]))
+        print("total".ljust(12) + "".join(str(d["totals"][col]).rjust(11) for col in d["columns"]))
     elif c == "queue":
         for i in api("GET", "/v1/staff/decision")["items"]:
             print(f"{i['id']}  v{i['version']}  {i['author']:<20} {i['title']}{'  (your own: another editor decides)' if i['own'] else ''}")

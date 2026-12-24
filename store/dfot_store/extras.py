@@ -59,6 +59,11 @@ def register(app, db, vault):
         return jsonify(items=[{**dict(r), "note": unseal(r["note"], "ledger").decode()}
                               for r in db.query("SELECT * FROM ledger ORDER BY id DESC")])
 
+    @app.get("/v1/meta/<kind>/<slug>")
+    def meta_one(kind, slug):
+        row = db.one("SELECT data FROM meta WHERE kind=? AND slug=?", (kind, slug))
+        return jsonify(json.loads(unseal(row[0], f"meta:{kind}:{slug}"))) if row else (jsonify(error="not found"), 404)
+
     @app.route("/v1/meta/<kind>", methods=["GET", "POST"])
     def meta(kind):
         read = lambda slug, blob: json.loads(unseal(blob, f"meta:{kind}:{slug}"))

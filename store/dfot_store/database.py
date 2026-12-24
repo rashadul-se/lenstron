@@ -27,6 +27,10 @@ MIGRATIONS = [
         id INTEGER PRIMARY KEY, at TEXT NOT NULL, actor INTEGER, action TEXT NOT NULL, target TEXT, ok INTEGER NOT NULL);
     CREATE INDEX ix_audit_at ON audit(id DESC);
     """,
+    """
+    -- the 'National' section became "Hitchcock and Frankenstein's Globe"
+    UPDATE articles SET section='Hitchcock and Frankenstein''s Globe' WHERE section='National';
+    """
 ]
 
 

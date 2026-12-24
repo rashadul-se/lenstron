@@ -20,7 +20,7 @@ from .repository import ROLES, STATUSES, ArticleRepository, AuditRepository, Con
 from .vector_index import DIM, VectorIndex
 
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{2,90}$")
-SECTION = re.compile(r"^[A-Za-z][A-Za-z &-]{1,30}$")
+SECTION = re.compile(r"^[A-Za-z][A-Za-z '&-]{1,46}$")
 log = logging.getLogger("store")
 
 
@@ -35,7 +35,7 @@ def _int(name: str, default: int, low: int, high: int) -> int:
         return default
 
 
-from . import extras, reports
+from . import extras, newsroom, reports
 
 
 def create_app(db_path: str | None = None, master: str | None = None, service_secret: str | None = None, previous: tuple = ()) -> Flask:
@@ -49,6 +49,7 @@ def create_app(db_path: str | None = None, master: str | None = None, service_se
     articles, users, audit = ArticleRepository(db, vault, index), UserRepository(db, vault), AuditRepository(db)
     extras.register(app, db, vault)
     reports.register(app, db, vault)
+    newsroom.register(app, db, vault)
     signer = ServiceSigner(service_secret or os.environ["SERVICE_SECRET"])
     log.info("store ready", extra={"fields": {"vectors_loaded": articles.load_index()}})
     app.extensions["store"] = {"db": db, "articles": articles, "users": users, "audit": audit, "index": index}

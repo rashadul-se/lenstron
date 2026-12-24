@@ -2,6 +2,7 @@
 {% block title %}Decide{% endblock %}
 {% block content %}{% set d = p.doc %}{% set desk = p.desk %}
 <h1>{{ d.title }}</h1>{{ flashbox() }}
+<p><a class="btn secondary" href="/staff/decision/{{ p.id }}/readers">Preview as readers</a></p>
 <p class="meta"><span class="badge {{ p.state }}">{{ p.state }}</span> by {{ p.owner_name }} &middot; {{ d.section }} &middot; version {{ p.submission.n }} &middot; commit <code>{{ p.submission.hash[:8] }}</code> on {{ p.submission.branch }}
 &middot; {% if p.integrity.ok %}<span class="clean">history verified ({{ p.integrity.checked }} commits)</span>{% else %}<span class="dirty">HISTORY FAILED ITS INTEGRITY CHECK</span>{% endif %}
 &middot; reporter record: {{ p.record.published }} published, average impression {{ p.record.average if p.record.average is not none else 'n/a' }}</p>
@@ -14,16 +15,20 @@
 <h2>The report</h2><div class="panel">{% if d.sponsor %}<p><strong>Sponsored</strong> by {{ d.sponsor }}, estimate {{ d.sponsored_amount|money }}. It will carry the &ldquo;Sponsored report&rdquo; label.</p>{% endif %}
 {% if d.key_text %}<p><strong>{{ d.key_text }}</strong></p>{% endif %}
 {% for mid in [d.key_image, d.key_wave] + d.conclusion.support if mid %}{% if loop.first %}<p class="sm">Files: {% endif %}<a href="/staff/reports/{{ p.id }}/media/{{ mid }}" target="_blank" rel="noreferrer">file {{ loop.index }}</a> {% if loop.last %}</p>{% endif %}{% endfor %}
-<div class="report-text">{{ d.body|md }}</div></div>
-<details><summary>Defence, conclusion and argument</summary><dl class="facts"><dt>Summary</dt><dd>{{ d.defence.summary }}</dd><dt>Sources</dt><dd>{{ d.defence.sources }}</dd><dt>Strength</dt><dd>{{ d.defence.strength }}</dd><dt>Competitors</dt><dd>{{ d.defence.competitors }}</dd><dt>Contrast</dt><dd>{{ d.defence.contrast }}</dd><dt>Impact</dt><dd>{{ d.defence.impact }}</dd></dl>
-<ol>{% for x in d.conclusion.propositions %}<li>{{ x }}</li>{% endfor %}</ol><p>{{ d.conclusion.argument_types|join(', ') }} &middot; claimed: {{ d.conclusion.validity or 'not stated' }}</p>
-{% if p.logic.status != 'empty' %}<p class="{{ 'clean' if p.logic.status == 'valid' else 'dirty' }}">Formal check by truth table: {{ p.logic.status }}{% if p.logic.status == 'invalid' %}; counter-example {% for k, x in p.logic.counter.items() %}{{ k }}={{ 'T' if x else 'F' }} {% endfor %}{% elif p.logic.status == 'error' %} ({{ p.logic.error }}){% elif p.logic.status == 'valid' and not p.logic.consistent %}, but the premises contradict each other{% else %}. Validity is about form: you still check that the premises are true.{% endif %}</p>{% endif %}</details>
+<div class="report-text">{% if d.conclusion.scope == 'Full report' %}{{ d.body|md }}{% else %}<ol>{% for x in d.conclusion.propositions %}<li>{{ x }}</li>{% endfor %}</ol>{% endif %}</div></div>
+<details><summary>The passes, conclusion and argument</summary><dl class="facts"><dt>First pass</dt><dd>{{ d.first.summary }} <span class="pill">{{ d.first.validity }}</span> strength {{ d.first.strength }} of 5<br>{{ d.first.finding }}</dd>
+<dt>Competitors</dt><dd>{{ d.second.competitors|join(', ') }}</dd><dt>Compared</dt><dd>{{ d.second.compare|join(', ') }}</dd><dt>Contrasted</dt><dd>{{ d.second.contrast|join(', ') }}</dd><dt>Competitor notes</dt><dd>{{ d.second.notes }}</dd>
+<dt>Impact</dt><dd>{{ d.third.impact|join(', ') }}</dd><dt>Theories</dt><dd>{% for t in d.third.media_theory + d.third.crisis_theory + d.third.crim_theory %}<span class="pill">{{ t }}</span>{% endfor %}</dd><dt>Third-pass summary</dt><dd>{{ d.third.summary }}</dd></dl>
+<ol>{% for x in d.conclusion.propositions %}<li>{{ x }}</li>{% endfor %}</ol><p>{{ d.conclusion.argument_types|join(', ') }} &middot; forms: {{ d.conclusion.arg_forms|join(', ') or 'none' }} &middot; claimed: {{ d.conclusion.validity or 'not stated' }} &middot; reasoned by: {{ d.conclusion.reasoning }}</p>
+<p class="{{ 'clean' if p.reasoning.status == 'valid' or p.reasoning.valid else 'dirty' if p.reasoning.status in ('invalid', 'error') or p.reasoning.valid == false else 'sm' }}">Check: {{ p.reasoning_verdict }}. Validity is about form: you still check that the premises are true.</p>
+{% if d.conclusion.evidence %}<p><strong>Evidence</strong></p><ul class="tight">{% for x in d.conclusion.evidence %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+{% for m in d.conclusion.media_urls %}<p class="sm">{{ m.kind }}: <a href="{{ m.url }}" rel="noreferrer nofollow" target="_blank">{{ m.caption or m.url }}</a></p>{% endfor %}</details>
 
 {% if p.state == 'submitted' %}<form method="post" action="/staff/decision/{{ p.id }}" class="report">{{ csrf() }}
 <p><button name="action" value="save">Save review</button></p>
 <fieldset><legend>1 &middot; Validity of the sources and evidence</legend>
-{% for c in d.cards %}{% set i = loop.index0 %}{% if i in p.usable %}<div class="cardbox"><h3>Card {{ loop.index }}: {{ c.title or c.category }}</h3><p><span class="tag">{{ c.category }}</span>{% if c.url %} <a href="{{ c.url }}" rel="noreferrer nofollow" target="_blank">{{ c.url }}</a>{% endif %}</p><p>{{ c.evidence }}</p>
-<p class="sm">{% for k in ('textbooks', 'field', 'corporate', 'industry') %}{% for x in c[k] %}<span class="tag">{{ k }}: {{ x }}</span>{% endfor %}{% endfor %}</p>
+{% for c in d.cards %}{% set i = loop.index0 %}{% if i in p.usable %}<div class="cardbox"><h3>Card {{ loop.index }}: {{ c.title or c.category }}</h3><p><span class="pill">{{ c.category }}</span>{% if c.url %} <a href="{{ c.url }}" rel="noreferrer nofollow" target="_blank">{{ c.url }}</a>{% endif %}</p><p>{{ c.evidence }}</p>
+<p class="sm">{% for r in p.refs if r.id in c.refs %}<span class="pill">{{ dict(options.source_kinds).get(r.kind, r.kind) }}: {{ r.title }} ({{ r.strength }}/5, {{ r.reporter_privacy }})</span>{% endfor %}</p>
 <label>Verdict <select name="v-{{ i }}"><option value="">Not checked</option>{% for x in p.verdicts %}<option{% if desk.card_verdicts.get(i|string) == x %} selected{% endif %}>{{ x }}</option>{% endfor %}</select></label></div>{% endif %}{% endfor %}
 <h3>Source validity requests</h3><p class="sm">Contact the people and offices behind the evidence. Email, text and call buttons open your own mail, messages and phone with the message ready. Record the answer here.</p>
 {% for o in p.outreach %}<div class="rev"><input type="hidden" name="oid" value="{{ o.id }}"><p><strong>{{ p.channels[o.channel] }}</strong> to {{ o.name }} ({{ o.contact }}): {{ o.purpose }}
@@ -36,12 +41,12 @@
 <label class="inline"><input type="checkbox" name="sources_ok" value="1"{% if desk.sources_ok %} checked{% endif %}> The sources have been validated (outreach finished or not needed)</label></fieldset>
 
 <fieldset><legend>2 &middot; Legal affairs</legend>{% for key, label in p.legal_items %}<label>{{ label }} <select name="lg-{{ key }}"><option value="">Not checked</option><option value="ok"{% if desk.legal.get(key) == 'ok' %} selected{% endif %}>OK</option><option value="issue"{% if desk.legal.get(key) == 'issue' %} selected{% endif %}>Issue: must be fixed</option><option value="na"{% if desk.legal.get(key) == 'na' %} selected{% endif %}>Not applicable</option></select></label>{% endfor %}
-{% if p.auto and p.auto.legal %}<p class="sm">Automatic flags from the wording:</p>{% for f in p.auto.legal %}<p><span class="tag">{{ f.area }}</span> {{ f.note }}</p>{% endfor %}{% endif %}
+{% if p.auto and p.auto.legal %}<p class="sm">Automatic flags from the wording:</p>{% for f in p.auto.legal %}<p><span class="pill">{{ f.area }}</span> {{ f.note }}</p>{% endfor %}{% endif %}
 <label>Legal notes <textarea name="legal_notes" rows="3">{{ desk.legal_notes }}</textarea></label></fieldset>
 
 <fieldset><legend>3 &middot; Label and theory</legend><label>Article label <select name="label"><option value="">Choose…</option>{% for x in p.labels %}<option{% if (desk.label or ('Sponsored report' if d.sponsored_amount else '')) == x %} selected{% endif %}>{{ x }}</option>{% endfor %}</select></label>
 <p class="sm">With a sponsor, the label is always &ldquo;Sponsored report&rdquo;.</p>
-<p><strong>The reporter applied:</strong> {% for t in d.defence.media_theory + d.defence.crisis_theory + d.defence.crim_theory %}<span class="tag">{{ t }}</span>{% else %}no theory named{% endfor %}</p>
+<p><strong>The reporter applied:</strong> {% for t in d.third.media_theory + d.third.crisis_theory + d.third.crim_theory + d.third.impact %}<span class="pill">{{ t }}</span>{% else %}no theory named{% endfor %}</p>
 <label class="inline"><input type="checkbox" name="theory_ok" value="1"{% if desk.theory_ok %} checked{% endif %}> The theory fits the report and is used correctly</label>
 <label>Theory notes <textarea name="theory_notes" rows="2">{{ desk.theory_notes }}</textarea></label></fieldset>
 
@@ -49,11 +54,34 @@
 {% set sent = p.risk.parts[1] %}<p><strong>Mass sentiment</strong> <meter min="0" max="100" low="34" high="60" optimum="0" value="{{ sent.value }}"></meter> {{ sent.value }}<br><span class="sm">{{ sent.note }}</span></p>
 {% if p.auto %}<p><strong>Wording:</strong> loaded language {{ p.auto.language.loaded.label }}; stress {{ p.auto.language.stress }}.</p>
 <p><strong>Already published by us on this subject</strong></p><ul>{% for s in p.auto.similar %}<li><a href="/a/{{ s.slug }}">{{ s.title }}</a></li>{% else %}<li>Nothing similar.</li>{% endfor %}</ul>
-<p><strong>Claims the editors may need to check</strong> ({{ p.auto.claims|length }})</p><ul class="tight">{% for c in p.auto.claims[:5] %}<li>{{ c.text }} {% for t in c.tags %}<span class="tag">{{ t }}</span>{% endfor %}</li>{% endfor %}</ul>{% endif %}
-<p><strong>Reporter's competitor analysis:</strong> {{ d.defence.competitors or 'none given' }}</p>
+<p><strong>Claims the editors may need to check</strong> ({{ p.auto.claims|length }})</p><ul class="tight">{% for c in p.auto.claims[:5] %}<li>{{ c.text }} {% for t in c.tags %}<span class="pill">{{ t }}</span>{% endfor %}</li>{% endfor %}</ul>{% endif %}
+<p><strong>Reporter's competitor analysis:</strong> {{ d.second.competitors|join(', ') or 'none given' }}: {{ d.second.notes }}</p>
 <label>Notes on media coverage and public reaction <textarea name="mass_notes" rows="3">{{ desk.mass_notes }}</textarea></label></fieldset>
 
-<fieldset><legend>5 &middot; Decision</legend>
+<fieldset><legend>Polls review</legend>{% if d.requests.poll_question %}<p><strong>{{ d.requests.poll_question }}</strong></p><ul class="tight">{% for o in d.requests.poll_options %}<li>{{ o }}</li>{% endfor %}</ul><p class="sm">The poll goes live with the article; readers vote once.</p>{% else %}<p class="sm">The reporter did not ask for a poll.</p>{% endif %}
+{% if p.focus_group %}<p><strong>Focused group:</strong></p><ul class="tight">{% for name in p.focus_group %}{% set sent = (p.outreach|selectattr('name', 'equalto', name)|list|first) %}<li>{{ name }}: {% if sent %}letter {{ sent.status|replace('_', ' ') }}{% else %}not invited yet{% endif %}</li>{% endfor %}</ul>{% endif %}</fieldset>
+
+<fieldset><legend>5 &middot; What the published article will show</legend>
+<p class="sm">Automatic values are shown first. Change any of them if you know better: a changed value is marked as set by the editors, and a changed risk score shows its reason to readers.</p>
+<div class="cols"><div><p><strong>Dewey decimal</strong></p><p class="sm">Automatic: {{ p.auto_meta.dewey.code }} {{ p.auto_meta.dewey.label }}</p>
+<label>Set the Dewey number (like 363 or 363.34; empty keeps the automatic one) <input name="dewey" maxlength="10" value="{{ desk.meta.dewey }}" list="ddc"></label><datalist id="ddc">{% for code, label in p.dewey_classes %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</datalist></div>
+<div><p><strong>Political stream</strong></p><p class="sm">Automatic: {% if p.auto_meta.stream and p.auto_meta.stream.label %}{{ p.auto_meta.stream.label }} ({{ p.auto_meta.stream.confidence|lower }} confidence){% else %}no estimate{% endif %}</p>
+<label>Stream shown <select name="stream">{% for k, label in p.streams %}<option value="{{ k }}"{% if desk.meta.stream == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label></div>
+<div><p><strong>Risk score</strong></p><p class="sm">Automatic: {{ p.risk.score }}. Morse view: <code class="seq">{{ p.auto_meta.morse.sequence[:24] }}</code></p>
+<label>Score shown (0 to 100; empty keeps the automatic one) <input name="risk" inputmode="numeric" maxlength="3" value="{{ desk.meta.risk if desk.meta.risk is not none else '' }}"></label>
+<label>Reason (shown to readers if you change it) <input name="risk_reason" maxlength="300" value="{{ desk.meta.risk_reason }}"></label></div></div>
+<h3>Sources and references</h3><p class="sm">The list below is what readers will see, in APA style. Change a source's privacy mode, edit its reference, or drop it. Private sources are counted but never listed; friendly ones are listed without names or links.</p>
+{% for r in p.refs %}<div class="rev"><p><b>{{ r.title or 'Untitled source' }}</b> <span class="sm">{{ dict(options.source_kinds).get(r.kind, r.kind) }} · strength {{ r.strength }} of 5 · the reporter chose {{ r.reporter_privacy }}</span></p>
+<div class="cols"><label>Privacy mode <select name="rp-{{ r.id }}">{% for k, label in options.privacy %}<option value="{{ k }}"{% if r.privacy == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+<label>Reference (empty uses the automatic one) <input name="rt-{{ r.id }}" maxlength="400" value="{{ r.text }}" placeholder="{{ r.auto }}"></label>
+<label class="inline"><input type="checkbox" name="rd-{{ r.id }}" value="1"{% if r.drop %} checked{% endif %}> drop from the list</label></div></div>{% else %}<p class="sm">This report has no sources.</p>{% endfor %}
+<h3>Reporters and desk</h3><div class="cols"><details class="dd"><summary><span class="ddl">Reporters (from the staff list)</span><span class="ddv">{{ (desk.byline.reporters or [p.owner_name])|join(', ') }}</span></summary><div class="ddbody">
+{% for n in p.staff_names %}<label class="opt"><input type="checkbox" name="by_rep" value="{{ n }}"{% if n in desk.byline.reporters or (not desk.byline.reporters and n == p.owner_name) %} checked{% endif %}><span>{{ n }}</span></label>{% endfor %}</div></details>
+<label>More reporters by name (commas) <input name="by_extra" maxlength="240" value="{{ desk.byline.extra }}"></label>
+<label>Desk <select name="by_desk"><option value="">{{ p.default_desk }} (automatic)</option>{% for x in p.desks %}<option{% if desk.byline.desk == x %} selected{% endif %}>{{ x }}</option>{% endfor %}</select></label></div>
+<label>Or type a desk name <input name="by_desk_new" maxlength="60"></label></fieldset>
+
+<fieldset><legend>6 &middot; Decision</legend>
 <label>Rating of the report <select name="rating"><option value="0">Choose…</option>{% for n in range(1, 6) %}<option value="{{ n }}"{% if desk.rating == n %} selected{% endif %}>{{ n }} of 5</option>{% endfor %}</select></label>
 <label>Notes to the reporter (needed to request changes or reject) <textarea name="notes" rows="4">{{ desk.notes }}</textarea></label>
 {% if p.can_override %}<label>Administrator override of the risk limit: written reason (at least 20 characters; recorded in the audit log) <input name="override_reason" maxlength="300"></label>{% endif %}

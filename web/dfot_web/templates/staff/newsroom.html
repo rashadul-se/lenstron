@@ -1,0 +1,55 @@
+{% extends "staff/base.html" %}{% from "staff/report_macros.html" import csrf, flashbox with context %}
+{% block title %}Newsroom{% endblock %}
+{% macro act(qid, action, label, cls='', tabname='', disabled=false) %}<form method="post" action="/staff/newsroom/{{ qid }}/{{ action }}" class="inline-form">{{ csrf() }}<input type="hidden" name="tab" value="{{ tabname }}"><button class="{{ cls }}"{% if disabled %} disabled title="The newsroom is hibernating"{% endif %}>{{ label }}</button></form>{% endmacro %}
+{% macro with_reason(qid, action, label, tabname, ph='Reason (at least 10 characters)') %}<form method="post" action="/staff/newsroom/{{ qid }}/{{ action }}" class="reason-form">{{ csrf() }}<input type="hidden" name="tab" value="{{ tabname }}"><input name="reason" maxlength="500" placeholder="{{ ph }}" aria-label="{{ ph }}"><button class="secondary">{{ label }}</button></form>{% endmacro %}
+{% macro chart(data) %}{% set rows = data.rows[:12]|reverse|list %}{% set cols = data.columns %}{% set top = data.max or 1 %}{% set gw = cols|length * 16 + 14 %}{% set width = 50 + rows|length * gw %}
+<figure class="chartbox"><svg class="chart" viewBox="0 0 {{ [width, 320]|max }} 250" role="img" aria-label="Bar chart of {{ cols|join(', ') }} by period">
+<line class="axis" x1="40" y1="200" x2="{{ [width, 320]|max }}" y2="200"/><line class="axis" x1="40" y1="20" x2="40" y2="200"/>
+<text class="tick" x="34" y="24" text-anchor="end">{{ data.max }}</text><text class="tick" x="34" y="200" text-anchor="end">0</text>
+{% for r in rows %}{% set gi = loop.index0 %}{% for c in cols %}{% set v = r[c] %}{% set h = (v / top * 170)|round(1) %}<rect class="bar c{{ loop.index0 }}" x="{{ 50 + gi * gw + loop.index0 * 16 }}" y="{{ 200 - h }}" width="14" height="{{ h }}"><title>{{ r.period }}: {{ c }} {{ v }}</title></rect>{% endfor %}
+<text class="tick" x="{{ 50 + gi * gw + (cols|length * 16) / 2 }}" y="218" text-anchor="middle">{{ r.period[-5:] if data.period == 'day' else r.period }}</text>{% endfor %}</svg>
+<figcaption class="sm">{% for c in cols %}<span class="key"><i class="sw c{{ loop.index0 }}"></i>{{ c }}</span>{% endfor %}</figcaption></figure>{% endmacro %}
+{% block content %}<h1>Newsroom</h1>{{ flashbox() }}
+<section class="clock {{ 'open' if clock.open else 'asleep' }}" aria-live="polite"><h2>{{ clock.mode }}{% if clock.open %}: the newsroom is working{% else %}: the newsroom is asleep{% endif %}</h2>
+<p class="timeleft">Time left: <strong>{{ clock.left }}</strong> <span class="sm">until {{ clock.next_change }} ({{ clock.tz }}, now {{ clock.now }})</span></p>
+<progress max="{{ clock.phase_seconds }}" value="{{ clock.elapsed }}"></progress>
+<p class="sm">Pick time: {{ clock.opens }} to {{ clock.closes }} every day. Hibernating time: {{ clock.closes }} to {{ clock.opens }} every day. While hibernating you can read, hold and release; pulling, pushing and publishing wait for pick time.</p></section>
+<nav class="tabs" aria-label="Newsroom">{% for k, label in tabs %}<a href="/staff/newsroom?tab={{ k }}"{% if tab == k %} class="on" aria-current="page"{% endif %}>{{ label }}{% if k == 'requests' %} ({{ counts.request }}){% elif k == 'response' %} ({{ counts.response }}){% elif k == 'publish' %} ({{ counts.ready }}){% endif %}</a>{% endfor %}</nav>
+
+{% if tab == 'requests' %}<div class="tablewrap"><table class="grid"><caption>Requests waiting to be pulled</caption><thead><tr><th>Case</th><th>Type</th><th>Reporter</th><th>Date and time arrived</th><th>API</th><th>Action</th></tr></thead><tbody>
+{% for q in home.request %}<tr><td>{% if q.case_id %}<a href="/staff/decision/{{ q.case_id }}">{{ q.data.headline }}</a>{% else %}{{ q.data.headline }}{% endif %}<br><span class="sm">{{ q.category }}{% if q.data.notes %} · {{ q.data.notes }}{% endif %}</span></td><td>{{ q.kind }}</td><td>{{ q.data.reporter_name }}</td><td>{{ q.arrived|when }}</td>
+<td><a href="/staff/newsroom/api/{{ q.id }}.json" rel="nofollow">JSON</a></td><td class="acts">{{ act(q.id, 'pull', 'Pull', '', 'requests', not clock.open) }}{{ with_reason(q.id, 'hold', 'Hold', 'requests') }}{% if not q.case_id %}{{ with_reason(q.id, 'decline', 'Decline', 'requests') }}{% endif %}</td></tr>
+{% else %}<tr><td colspan="6">No requests are waiting.</td></tr>{% endfor %}</tbody></table></div>
+<form method="post" action="/staff/newsroom/new" class="report">{{ csrf() }}<fieldset><legend>Add a request (a tip, an assignment, a reader request or an API pull)</legend><div class="cols">
+<label>Type <select name="kind">{% for k in home.kinds if k != 'Investigation' %}<option>{{ k }}</option>{% endfor %}</select></label><label>Category <select name="category">{% for s in sections() %}<option>{{ s }}</option>{% endfor %}</select></label>
+<label>Location <input name="location" maxlength="120"></label><label>Reporter <input name="reporter" maxlength="80" placeholder="Your name if empty"></label></div>
+<label>What is being asked? <input name="headline" maxlength="160" required minlength="5"></label><label>Notes <textarea name="notes" rows="2" maxlength="1000"></textarea></label><button>Add request</button>
+<p class="sm">Submitted investigations arrive here by themselves.</p></fieldset></form>
+{% if home.hold %}<h2>On hold ({{ home.hold|length }})</h2><div class="tablewrap"><table class="grid"><thead><tr><th>Case</th><th>Type</th><th>Reason</th><th>Action</th></tr></thead><tbody>{% for q in home.hold %}<tr><td>{{ q.data.headline }}</td><td>{{ q.kind }}</td><td>{{ q.data.reason }}</td><td>{{ act(q.id, 'release', 'Release', 'secondary', 'requests') }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+
+{% elif tab == 'response' %}<div class="tablewrap"><table class="grid"><caption>Response dock: cases being reviewed</caption><thead><tr><th>Case</th><th>Category</th><th>Location</th><th>Date</th><th>Reporter</th><th>Push</th></tr></thead><tbody>
+{% for q in home.response %}<tr><td>{% if q.case_id %}<a href="/staff/decision/{{ q.case_id }}">{{ q.data.headline }}</a>{% else %}{{ q.data.headline }}{% endif %}<br><span class="sm">{{ q.kind }}{% if q.data.reviewer %} · pulled by {{ q.data.reviewer }}{% endif %}</span></td><td>{{ q.category }}</td><td>{{ q.data.location or '-' }}</td><td>{{ q.responded|when }}</td><td>{{ q.data.reporter_name }}</td>
+<td class="acts">{{ act(q.id, 'push', 'Push', '', 'response', not clock.open) }}{{ with_reason(q.id, 'hold', 'Hold', 'response') }}{% if not q.case_id %}{{ with_reason(q.id, 'decline', 'Decline', 'response') }}{% endif %}</td></tr>
+{% else %}<tr><td colspan="6">The dock is empty. Pull a request first.</td></tr>{% endfor %}</tbody></table></div>
+<p class="sm">Push needs the review in the <a href="/staff/decision">Decision tab</a> to be complete (sources, legal checks, label, theory, rating and risk). It lists what is missing if not.</p>
+
+{% elif tab == 'publish' %}<div class="tablewrap"><table class="grid"><caption>Publish: pushed and ready to go out</caption><thead><tr><th>Category</th><th>Date</th><th>Serial no</th><th>Case no</th><th>Headline</th><th>Reporter</th><th>Publish</th></tr></thead><tbody>
+{% for q in home.ready %}<tr><td>{{ q.category }}</td><td>{{ q.responded|when }}</td><td><span class="sm">given on publishing</span></td><td><code>{{ q.case_id }}</code></td><td><a href="/staff/decision/{{ q.case_id }}/readers">{{ q.data.headline }}</a></td><td>{{ q.data.reporter_name }}</td>
+<td class="acts"><form method="post" action="/staff/newsroom/{{ q.id }}/publish" class="reason-form">{{ csrf() }}<input name="override_reason" maxlength="300" placeholder="Admin only: reason to override a high risk score" aria-label="Override reason"><button{% if not clock.open %} disabled title="The newsroom is hibernating"{% endif %}>Publish</button></form>{{ with_reason(q.id, 'hold', 'Hold', 'publish') }}</td></tr>
+{% else %}<tr><td colspan="7">Nothing is ready. Push a case from the response dock.</td></tr>{% endfor %}</tbody></table></div>
+<p class="sm">Each headline opens a preview as readers will see it.</p>
+
+{% elif tab == 'history' %}<form method="get" class="filters"><input type="hidden" name="tab" value="history"><label>From <input type="date" name="since" value="{{ since }}"></label><label>To <input type="date" name="until" value="{{ until }}"></label><button class="secondary">Show</button></form>
+<div class="tablewrap"><table class="grid"><caption>History and editorials, date-wise</caption><thead><tr><th>Request</th><th>Response</th><th>Published: Y, N or Hold</th></tr></thead><tbody>
+{% for h in items %}<tr><td><strong>{{ h.headline }}</strong><br><span class="sm">{{ h.kind }} · {{ h.reporter }} · {{ h.arrived|when }}</span></td><td>{% if h.responded %}{{ h.responded|when }}{% else %}<span class="sm">no response yet</span>{% endif %}</td>
+<td>{% if h.flag == 'Y' %}<span class="badge reviewed">Y</span> {{ h.serial }}{% if h.slug %} <a href="/a/{{ h.slug }}">read</a>{% endif %}{% elif h.flag == 'N' %}<span class="badge rejected">N</span> {{ h.reason }}{% elif h.flag == 'Hold' %}<span class="badge changes">Hold</span> {{ h.reason }}{% else %}<span class="sm">{{ h.state }}</span>{% endif %}</td></tr>
+{% else %}<tr><td colspan="3">Nothing in this range.</td></tr>{% endfor %}</tbody></table></div>
+
+{% else %}<form method="get" class="filters analytics"><input type="hidden" name="tab" value="analytics">
+<fieldset class="seg"><legend>Period</legend>{% for k, label in periods %}<label class="lk"><input type="radio" name="period" value="{{ k }}"{% if q.period == k %} checked{% endif %}><span>{{ label }}</span></label>{% endfor %}</fieldset>
+<fieldset class="seg"><legend>Show</legend>{% for k, label in views %}<label class="lk"><input type="radio" name="view" value="{{ k }}"{% if q.view == k %} checked{% endif %}><span>{{ label }}</span></label>{% endfor %}</fieldset>
+<div class="cols"><label>From <input type="date" name="since" value="{{ q.since }}"></label><label>To <input type="date" name="until" value="{{ q.until }}"></label></div><button>Apply</button></form>
+{% if data.rows %}{{ chart(data) }}{% endif %}
+<div class="tablewrap"><table class="grid"><caption>{{ dict(periods)[data.period] }} analytics, counted on the newsroom clock ({{ clock.tz }})</caption><thead><tr><th>Period</th>{% for c in data.columns %}<th>{{ c|capitalize }}</th>{% endfor %}</tr></thead><tbody>
+{% for r in data.rows %}<tr><td>{{ r.period }}</td>{% for c in data.columns %}<td>{{ r[c] }}</td>{% endfor %}</tr>{% else %}<tr><td colspan="{{ data.columns|length + 1 }}">No activity in this range.</td></tr>{% endfor %}</tbody>
+<tfoot><tr><th>Total</th>{% for c in data.columns %}<th>{{ data.totals[c] }}</th>{% endfor %}</tr></tfoot></table></div>{% endif %}{% endblock %}

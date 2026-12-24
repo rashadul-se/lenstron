@@ -1,0 +1,9 @@
+{% extends "staff/base.html" %}{% block title %}Preview as readers{% endblock %}
+{% block content %}{% set f = p.fields %}{% set prov = p.prov %}
+<p class="notice"><strong>Preview as readers.</strong> {{ 'This story is published.' if p.state == 'reviewed' else 'Nothing here is public yet.' }} <a href="/staff/decision/{{ p.id }}">Back to the review</a></p>
+<article class="story"><p class="kicker">{{ f.section }}</p><h1>{{ f.headline }}</h1>
+<p class="meta">By {{ f.author }}{% if f.location %} · {{ f.location }}{% endif %}</p>{% if f.abstract %}<p class="deck">{{ f.abstract }}</p>{% endif %}
+{% for m in p.images %}<img class="thumb" src="/staff/reports/{{ p.id }}/media/{{ m }}" alt="Picture {{ loop.index }}">{% endfor %}
+{% for para in p.paragraphs %}<p>{{ para }}</p>{% endfor %}
+{% if p.poll.question %}<section class="panel"><h2>Reader poll</h2><p><strong>{{ p.poll.question }}</strong></p><ul>{% for o in p.poll.options %}<li>{{ o }}</li>{% endfor %}</ul></section>{% endif %}
+{% include "public/_provenance.html" %}{% include "public/_disclaimer.html" %}</article>{% endblock %}

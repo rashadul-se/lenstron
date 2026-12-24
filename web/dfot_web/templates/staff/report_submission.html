@@ -1,0 +1,41 @@
+{% extends "staff/base.html" %}{% from "staff/report_macros.html" import csrf, flashbox, workspace, gitbar with context %}
+{% block title %}Submission{% endblock %}
+{% block content %}{% set v = p.view %}{% set w = v.work %}{% set editable = v.state in ('draft', 'changes') %}
+<h1 id="top">{{ w.title }}: submission</h1>{{ workspace(v, tab) }}{{ flashbox() }}
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}{{ gitbar(v) }}
+<h2>1 &middot; Final review</h2>
+<ul class="checklist">{% for k, label in (('first', 'First pass'), ('second', 'Second pass'), ('third', 'Third pass'), ('conclusion', 'Conclusion')) %}<li class="{{ 'yes' if w.progress[k] else 'no' }}">{{ '✔' if w.progress[k] else '○' }} {{ label }} {{ 'committed' if w.progress[k] else 'not committed yet' }}</li>{% endfor %}</ul>
+<div class="panel"><p class="meta">{{ w.section }} · publish as <strong>{{ w.conclusion.scope|lower }}</strong>{% if w.sponsor %} · <strong>Sponsored report</strong> by {{ w.sponsor }}{% endif %}</p>
+{% if w.key_text %}<p><strong>{{ w.key_text }}</strong></p>{% endif %}
+<div class="report-text">{% if w.conclusion.scope == 'Full report' %}{{ w.body|md }}{% else %}<ol>{% for x in w.conclusion.propositions %}<li>{{ x }}</li>{% endfor %}</ol>{% endif %}</div>
+<p><a href="/staff/reports/{{ v.id }}/preview">Open the full preview</a></p></div>
+
+<h2>2 &middot; Matched sources and references</h2>
+<p class="sm">Citations in the cards are matched with the reference list below, in APA style, as readers will see them. Private sources never appear.</p>
+{% for c in v.citations.cards if c.cites %}<p><b>Card {{ c.index }}</b> cites {{ c.cites|join(' ') }}</p>{% endfor %}
+{% if v.citations.missing %}<p class="error">Cited but missing: {% for card, sid in v.citations.missing %}card {{ card }} ({{ sid }}) {% endfor %}</p>{% endif %}
+{% if v.citations.uncited %}<p class="dirty">Not cited by any card: {{ v.citations.uncited|join('; ') }}. They will still be listed.</p>{% endif %}
+<h3>References</h3><ul class="refs">{% for r in v.citations.references %}<li>{{ r|md_inline }}</li>{% else %}<li>No public sources.</li>{% endfor %}</ul>
+{% if v.citations.confidential %}<p class="sm">{{ v.citations.confidential }} confidential source(s): confirmed by the editors, not listed.</p>{% endif %}
+
+<h2>3 &middot; How it will appear in the published article</h2>
+<p class="sm">These are automatic estimates. The editors can change the scores, stream and sources before publishing, and a changed value is marked as such.</p>
+<dl class="facts"><dt>Dewey decimal</dt><dd>{% if p.meta %}{{ p.meta.dewey.code }} {{ p.meta.dewey.label }}{% else %}needs more text{% endif %}</dd>
+<dt>Political stream</dt><dd>{% if p.meta and p.meta.stream and p.meta.stream.label %}{{ p.meta.stream.label }} ({{ p.meta.stream.confidence|lower }} confidence){% else %}no estimate{% endif %}</dd>
+<dt>Morse view</dt><dd>{% if p.meta %}<code class="seq">{{ p.meta.morse.sequence[:60] }}</code> <span class="sm">{{ p.meta.morse.morse[:60] }}</span>{% else %}needs more text{% endif %}</dd>
+<dt>Risk score</dt><dd><meter min="0" max="100" low="34" high="60" optimum="0" value="{{ p.risk.score }}"></meter> {{ p.risk.score }} ({{ p.risk.band|lower }}); lower is better</dd>
+<dt>Argument</dt><dd>{{ v.reasoning_verdict or 'informal' }}</dd></dl>
+{% for x in p.risk.parts %}<p class="sm">{{ x.name }}: {{ x.value }} · {{ x.note }}</p>{% endfor %}
+
+<form method="post" class="report" action="/staff/reports/{{ v.id }}/submission">{{ csrf() }}<fieldset class="plain"{% if not editable %} disabled{% endif %}>
+<h2>4 &middot; Focused group poll and requests</h2>
+<p class="sm">The poll goes live with the article and readers can vote once. The people you list are invited by the editors by letter to discuss the report.</p>
+<label>Poll question <input name="poll_question" maxlength="200" value="{{ w.requests.poll_question }}" placeholder="Was the relief fast enough?"></label>
+<div class="cols"><label>Options (2 to 6, one per line) <textarea name="poll_options" rows="4">{{ w.requests.poll_options|join('\n') }}</textarea></label>
+<label>Focused group: people to invite (one per line) <textarea name="focus_group" rows="4">{{ w.requests.focus_group|join('\n') }}</textarea></label></div>
+<label>Request a payout when published <input name="payout" inputmode="decimal" value="{{ w.requests.payout|money if w.requests.payout else '' }}"></label></fieldset>
+{% if editable %}<h2>5 &middot; Submit for publication</h2>
+{% if v.problems %}<p class="dirty">Before you can submit:</p><ul class="tight">{% for x in v.problems %}<li>{{ x }}</li>{% endfor %}</ul>{% else %}<p class="clean">Everything required is committed.</p>{% endif %}
+<label class="inline"><input type="checkbox" name="confirm" value="1"> I have read the final review and the references above.</label>
+<div class="actionbar"><button name="action" value="save" class="secondary">Save</button><button name="action" value="submit">Submit to the editors</button></div>
+<p class="sm">Submitting needs a clean working copy, pushes the branch and sends exactly the committed version to the Decision tab. The report is then frozen until the editors decide.</p>{% endif %}</form>{% endblock %}

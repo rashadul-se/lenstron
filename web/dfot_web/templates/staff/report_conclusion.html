@@ -1,0 +1,46 @@
+{% extends "staff/base.html" %}{% from "staff/report_macros.html" import csrf, flashbox, workspace, gitbar, dropdown, pick_one, media_view, actionbar with context %}
+{% block title %}Conclusion{% endblock %}
+{% block content %}{% set w = v.work %}{% set c = w.conclusion %}{% set editable = v.state in ('draft', 'changes') %}
+<h1 id="top">{{ w.title }}: conclusion</h1>{{ workspace(v, tab) }}{{ flashbox() }}
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}{{ gitbar(v) }}
+{% if v.gate.conclusion and editable %}<details class="todo"><summary>{{ v.gate.conclusion|length }} thing(s) left before you can move on</summary><ul class="tight">{% for g in v.gate.conclusion %}<li>{{ g }}</li>{% endfor %}</ul></details>{% endif %}
+<form method="post" enctype="multipart/form-data" class="report" action="/staff/reports/{{ v.id }}/conclusion">{{ csrf() }}<fieldset class="plain"{% if not editable %} disabled{% endif %}>
+<h2 id="map">Map the story</h2>
+<div class="cols"><label>Map by <select name="map_mode">{% for k, label in options.map_modes %}<option value="{{ k }}"{% if c.map_mode == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+<label>Your own words (for &ldquo;My own words&rdquo;; commas or new lines) <input name="map_words" maxlength="400" value="{{ c.map_words|join(', ') }}"></label></div>
+<button name="action" value="map" class="secondary">Save and update the map</button>
+<figure class="storymap">{% if m.nodes %}<svg viewBox="0 0 {{ m.width }} {{ m.height }}" role="img" aria-labelledby="mapt mapd"><title id="mapt">Story map</title><desc id="mapd">{{ m.note }}</desc>
+{% for e in m.edges %}<line class="edge" x1="{{ e.x1 }}" y1="{{ e.y1 }}" x2="{{ e.x2 }}" y2="{{ e.y2 }}" stroke-width="{{ [1 + e.weight * 1.2, 8]|min }}"/>{% endfor %}
+{% for n in m.nodes %}<g class="node g{{ n.group }}"><circle cx="{{ n.x }}" cy="{{ n.y }}" r="{{ n.r }}"><title>{{ n.label }}: weight {{ n.weight }}, {{ n.count }} mention{{ 's' if n.count != 1 }}</title></circle><text class="nl" x="{{ n.x }}" y="{{ n.y + n.r + 15 }}" text-anchor="middle">{{ n.label }}</text></g>{% endfor %}</svg>
+{% else %}<p class="meta">{{ m.note }}</p>{% endif %}<figcaption class="sm">{{ m.note }} Colours are groups of words that often appear together.</figcaption></figure>
+{% set d = m.diversity %}<dl class="facts"><dt>Shannon diversity H</dt><dd>{{ d.H }} <span class="sm">(how varied the words are)</span></dd><dt>Evenness</dt><dd>{{ d.evenness }} <span class="sm">(0 to 1)</span></dd><dt>Effective words</dt><dd>{{ d.effective }} of {{ d.distinct }} different words, {{ d.total }} in all</dd></dl>
+{% if m.nodes %}<details><summary>The nodes and their weights</summary><table><thead><tr><th>Node</th><th>Weight</th><th>Shannon part</th><th>Links</th><th>Mentions</th></tr></thead><tbody>{% for n in m.nodes[:15] %}<tr><td>{{ n.label }}</td><td>{{ n.weight }}</td><td>{{ n.shannon }}</td><td>{{ n.degree }}</td><td>{{ n.count }}</td></tr>{% endfor %}</tbody></table>
+<p class="sm">weight = 0.6 × its share of the Shannon diversity + 0.4 × its share of the links to other nodes.</p></details>{% endif %}
+
+<h2 id="argument">Argument and reasoning</h2>
+<label>List of propositional arguments (one per line) <textarea name="propositions" rows="4">{{ c.propositions|join('\n') }}</textarea></label>
+<details class="dd"><summary><span class="ddl">Types of argument</span><span class="ddv">{{ c.argument_types|join(', ') or 'Choose…' }}</span></summary><div class="ddbody">{% for t in options.argument_types %}<label class="opt"><input type="checkbox" name="argument_types" value="{{ t }}"{% if t in c.argument_types %} checked{% endif %}><span>{{ t }}</span></label>{% endfor %}</div></details>
+{{ dropdown('arg_forms', 'Argument forms from discrete mathematics', options.arg_forms|list + w.custom.arg_forms, c.arg_forms, 'Choose a form and use the template button below to write it as premises.') }}
+<div class="cols"><label>Insert a template <select name="template_form">{% for f in options.arg_forms %}<option>{{ f }}</option>{% endfor %}</select></label><div class="btncell"><button name="action" value="template" class="secondary">Insert template</button></div></div>
+{{ pick_one('reasoning', 'Truth and validity are reasoned by', options.reasoning|list + w.custom.reasoning, c.reasoning) }}
+{{ pick_one('validity', 'Truth and validity type', options.validity|list + w.custom.validity, c.validity) }}
+<label>Premises (one per line; use not, and, or, -&gt;, &lt;-&gt;) <textarea name="formal_premises" rows="3">{{ c.formal_premises|join('\n') }}</textarea></label>
+<label>Conclusion <input name="formal_conclusion" maxlength="300" value="{{ c.formal_conclusion }}"></label>
+<div class="cols"><label>Fuzzy system (for fuzzy logic) <select name="fuzzy_system"><option value="lukasiewicz"{% if c.fuzzy_system == 'lukasiewicz' %} selected{% endif %}>Lukasiewicz</option><option value="godel"{% if c.fuzzy_system == 'godel' %} selected{% endif %}>Goedel</option></select></label>
+<label>Degrees of truth (fuzzy logic; one per line, like Late=0.8) <textarea name="degrees" rows="3">{{ c.degrees|join('\n') }}</textarea></label></div>
+{% set rs = v.reasoning %}<p class="{{ 'clean' if (rs.status == 'valid' or rs.valid) else 'dirty' if rs.status in ('invalid', 'error') or rs.valid == false else 'sm' }}">Check result: {{ v.reasoning_verdict or 'nothing to check yet' }}{% if rs.counter %}. Counter-example: {% for k, x in rs.counter.items() %}{{ k }}={{ x }} {% endfor %}{% endif %}</p>
+<p class="sm">Validity is about form. The editors still check that the premises are true.</p>
+
+<h2>Scope and evidence</h2>
+<div class="cols"><label>Publish as <select name="scope">{% for s in options.scopes %}<option{% if c.scope == s %} selected{% endif %}>{{ s }}</option>{% endfor %}</select></label><div class="btncell"><button name="action" value="preview" class="secondary">Save and preview</button></div></div>
+<label>Evidence, not just references (one per line: what directly shows it) <textarea name="evidence" rows="3">{{ c.evidence|join('\n') }}</textarea></label>
+<h3 id="media">Images, sound and video</h3>
+{% for sid in c.support %}<div class="rev"><label class="inline"><input type="checkbox" name="support" value="{{ sid }}" checked> keep this file</label>{{ media_view(v, sid) }}</div>{% endfor %}
+<label>Upload a new image, MP3 or MP4 <input type="file" name="support_file" accept="image/jpeg,image/png,image/webp,audio/mpeg,audio/wav,video/mp4"></label>
+<input type="hidden" name="mn" value="{{ c.media_urls|length }}">
+{% for mu in c.media_urls %}{% set i = loop.index0 %}<div class="cols rev"><label>Kind <select name="m{{ i }}_kind">{% for k, label in options.media_kinds %}<option value="{{ k }}"{% if mu.kind == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+<label>Link (https) <input name="m{{ i }}_url" inputmode="url" maxlength="500" value="{{ mu.url }}"></label><label>Caption <input name="m{{ i }}_caption" maxlength="200" value="{{ mu.caption }}"></label>
+<div class="btncell"><button name="action" value="delmedia-{{ i }}" class="secondary">Remove link</button></div></div>{% endfor %}
+{% if editable %}<button name="action" value="addmedia" class="secondary wide-btn">+ Add an image, MP3 or MP4 link</button>{% endif %}
+<p class="sm">Uploads are limited to 700 KB each and kept in the archive; linked media is listed with the published evidence.</p>
+</fieldset>{{ actionbar(v, tab, 'submission', editable) }}</form>{% endblock %}

@@ -1,19 +1,26 @@
 {% extends "staff/base.html" %}{% from "staff/report_macros.html" import csrf, flashbox with context %}
-{% block title %}Reporter{% endblock %}
-{% block content %}<h1>Reporter</h1>{{ flashbox() }}
-<p class="meta">Develop a report like a codebase: commit, branch, merge and push it, then submit it to the editors' Decision tab.
-{% if record.reports %}Your track record: <strong>{{ record.published }}</strong> published of {{ record.reports }} reviewed, average impression score <strong>{{ record.average if record.average is not none else 'n/a' }}</strong>.{% else %}Your impression score appears here after your first report is reviewed.{% endif %}</p>
-<nav class="tabs"><a href="/staff/reports?tab=develop"{% if tab == 'develop' %} class="on"{% endif %}>Develop ({{ groups.develop|length }})</a>
-<a href="/staff/reports?tab=decision"{% if tab == 'decision' %} class="on"{% endif %}>With the editors ({{ groups.decision|length }})</a>
-<a href="/staff/reports?tab=archive"{% if tab == 'archive' %} class="on"{% endif %}>Reviewed archive ({{ groups.archive|length }})</a></nav>
-{% if tab == 'develop' %}
-<form method="post" action="/staff/reports/new" class="wide">{{ csrf() }}<h2>Start a report <span class="sm">(like <code>git init</code>)</span></h2>
+{% block title %}Investigation{% endblock %}
+{% macro cases(rows, empty, link='') %}<div class="tablewrap"><table class="grid"><thead><tr><th>Case</th><th>Reporter</th><th>Sources</th><th>Evidence</th><th>Risk</th><th>Priority</th><th>Case log</th><th>Open</th></tr></thead><tbody>
+{% for i in rows %}<tr><td><a href="/staff/reports/{{ i.id }}{{ '/' ~ ('conclusion' if i.stage == 'submission' else i.stage) if i.state in ('draft', 'changes') else '/preview' }}"><strong>{{ i.title or i.id }}</strong></a><br><span class="badge {{ i.state }}">{{ i.state }}</span> <span class="sm">{{ i.section }}</span></td><td>{{ i.author }}</td><td>{{ i.sources if i.sources is not none else 0 }}</td><td>{{ i.cards if i.cards is not none else 0 }}</td>
+<td>{% if i.risk is not none %}<meter min="0" max="100" low="34" high="60" optimum="0" value="{{ i.risk }}"></meter> {{ i.risk }}{% else %}<span class="sm">after the first commit</span>{% endif %}</td><td>{{ {1: 'High', 2: 'Normal', 3: 'Low'}[i.priority or 2] }}</td>
+<td>{% if i.last and i.last.message %}{{ i.last.message }}<br><span class="sm">{{ i.last.at|when }}</span>{% else %}<span class="sm">no commits yet</span>{% endif %}</td>
+<td class="acts">{% if i.state in ('draft', 'changes') %}<a class="btn" href="/staff/reports/{{ i.id }}/{{ 'conclusion' if i.stage == 'submission' else i.stage }}">Editor</a> <a class="btn secondary" href="/staff/reports/{{ i.id }}/preview">Preview</a> <a class="btn secondary" href="/staff/reports/{{ i.id }}/history">Commit &amp; push</a>
+{% else %}<a class="btn secondary" href="/staff/reports/{{ i.id }}/preview">Preview</a>{% endif %}</td></tr>
+{% else %}<tr><td colspan="8">{{ empty }}</td></tr>{% endfor %}</tbody></table></div>{% endmacro %}
+{% block content %}<h1>Investigation</h1>{{ flashbox() }}
+<p class="meta">Each case moves through three passes and a conclusion, then to the editors. {% if record.reports %}Your track record: <strong>{{ record.published }}</strong> published of {{ record.reports }} reviewed, average impression score <strong>{{ record.average if record.average is not none else 'n/a' }}</strong>.{% else %}Your impression score appears here after your first report is reviewed.{% endif %}</p>
+<nav class="tabs" aria-label="Investigation"><a href="/staff/reports?tab=create"{% if tab == 'create' %} class="on" aria-current="page"{% endif %}>Create</a>
+<a href="/staff/reports?tab=first"{% if tab == 'first' %} class="on" aria-current="page"{% endif %}>1st pass ({{ groups.first|length }})</a><a href="/staff/reports?tab=second"{% if tab == 'second' %} class="on" aria-current="page"{% endif %}>2nd pass ({{ groups.second|length }})</a>
+<a href="/staff/reports?tab=third"{% if tab == 'third' %} class="on" aria-current="page"{% endif %}>3rd pass ({{ groups.third|length }})</a><a href="/staff/reports?tab=conclusion"{% if tab == 'conclusion' %} class="on" aria-current="page"{% endif %}>Conclusion ({{ groups.conclusion|length }})</a>
+<a href="/staff/reports?tab=decision"{% if tab == 'decision' %} class="on" aria-current="page"{% endif %}>With the editors ({{ groups.decision|length }})</a><a href="/staff/reports?tab=history"{% if tab == 'history' %} class="on" aria-current="page"{% endif %}>History and priority</a></nav>
+{% if tab == 'create' %}<form method="post" action="/staff/reports/new" class="report">{{ csrf() }}<fieldset><legend>Create a case <span class="sm">(like <code>git init</code>)</legend>
 <label>Title <input name="title" maxlength="160" required minlength="5"></label>
-{% if groups.archive %}<label>Start from one of your reviewed reports (optional, like a fork) <select name="fork"><option value="">A blank report</option>{% for i in groups.archive if i.state == 'reviewed' %}<option value="{{ i.id }}">{{ i.title }} (impression {{ i.impression }})</option>{% endfor %}</select></label>{% endif %}
-<button>Initiate report</button></form>
-{% endif %}
-<table><thead><tr><th>Report</th><th>Status</th><th>Branch</th>{% if tab == 'archive' %}<th>Impression</th>{% endif %}<th>Updated</th></tr></thead><tbody>
-{% for i in groups[tab] %}<tr><td><a href="/staff/reports/{{ i.id }}{{ '/preview' if tab != 'develop' else '' }}">{{ i.title or i.id }}</a></td><td><span class="badge {{ i.state }}">{{ i.state }}</span></td><td><code>{{ i.branch }}</code></td>
-{% if tab == 'archive' %}<td>{% if i.impression is not none %}<meter min="0" max="100" low="40" high="70" optimum="100" value="{{ i.impression }}"></meter> {{ i.impression }}{% endif %}</td>{% endif %}<td>{{ i.updated|when }}</td></tr>
-{% else %}<tr><td colspan="5">{{ {'develop': 'No reports in progress. Start one above.', 'decision': 'Nothing is waiting with the editors.', 'archive': 'No reviewed reports yet.'}[tab] }}</td></tr>{% endfor %}</tbody></table>
-{% endblock %}
+{% if archive %}<label>Start from one of your reviewed reports (optional, like a fork) <select name="fork"><option value="">A blank report</option>{% for i in archive %}<option value="{{ i.id }}">{{ i.title }} (impression {{ i.impression }})</option>{% endfor %}</select></label>{% endif %}
+<button class="wide-btn">Initiate case</button></fieldset></form>
+<p class="meta">{{ groups.first|length + groups.second|length + groups.third|length + groups.conclusion|length }} case(s) are in progress. Open a pass above to see them.</p>
+{% elif tab == 'history' %}<div class="tablewrap"><table class="grid"><caption>History and priority: every case, most urgent first</caption><thead><tr><th>Case</th><th>Status</th><th>Reporter</th><th>Case log (last commit)</th><th>Impression</th><th>Priority</th></tr></thead><tbody>
+{% for i in groups.history %}<tr><td><a href="/staff/reports/{{ i.id }}{{ '/' ~ ('conclusion' if i.stage == 'submission' else i.stage) if i.state in ('draft', 'changes') else '/preview' }}"><strong>{{ i.title or i.id }}</strong></a><br><span class="sm">{{ i.section }}</span></td><td><span class="badge {{ i.state }}">{{ i.state }}</span>{% if i.state in ('draft', 'changes') %}<br><span class="sm">{{ i.stage|replace('submission', 'ready to submit') }}</span>{% endif %}</td><td>{{ i.author }}</td>
+<td>{% if i.last and i.last.message %}{{ i.last.message }}<br><span class="sm">{{ i.last.at|when }}</span>{% else %}<span class="sm">no commits yet</span>{% endif %}</td><td>{% if i.impression is not none %}<meter min="0" max="100" low="40" high="70" optimum="100" value="{{ i.impression }}"></meter> {{ i.impression }}{% endif %}</td>
+<td>{% if i.state in ('draft', 'changes', 'submitted') %}<form method="post" action="/staff/reports/{{ i.id }}/priority" class="seg">{{ csrf() }}{% for n, label in ((1, 'High'), (2, 'Normal'), (3, 'Low')) %}<label class="lk"><input type="radio" name="level" value="{{ n }}"{% if (i.priority or 2) == n %} checked{% endif %}><span>{{ label }}</span></label>{% endfor %}<button class="secondary">Set</button></form>{% else %}{{ {1: 'High', 2: 'Normal', 3: 'Low'}[i.priority or 2] }}{% endif %}</td></tr>
+{% else %}<tr><td colspan="6">No cases yet.</td></tr>{% endfor %}</tbody></table></div>
+{% else %}{{ cases(groups[tab], {'first': 'No cases in the first pass.', 'second': 'No cases in the second pass.', 'third': 'No cases in the third pass.', 'conclusion': 'No cases at the conclusion.', 'decision': 'Nothing is with the editors.'}[tab]) }}{% endif %}{% endblock %}

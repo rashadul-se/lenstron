@@ -1,0 +1,19 @@
+{% extends "staff/base.html" %}{% from "staff/report_macros.html" import csrf, flashbox, workspace, gitbar, dropdown, firstpass_panel, actionbar with context %}
+{% block title %}Second pass{% endblock %}
+{% block content %}{% set w = v.work %}{% set editable = v.state in ('draft', 'changes') %}
+<h1 id="top">{{ w.title }}: second pass</h1>{{ workspace(v, tab) }}{{ flashbox() }}
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}{{ gitbar(v) }}
+{% if v.gate.second and editable %}<details class="todo"><summary>{{ v.gate.second|length }} thing(s) left before you can move on</summary><ul class="tight">{% for g in v.gate.second %}<li>{{ g }}</li>{% endfor %}</ul></details>{% endif %}
+<form method="post" class="report" action="/staff/reports/{{ v.id }}/second">{{ csrf() }}<fieldset class="plain"{% if not editable %} disabled{% endif %}>
+<div class="split"><div class="left">
+<h2>Competitors, compare and contrast</h2>
+{{ dropdown('competitors', 'Who else covered this story?', options.competitors|list + w.custom.competitors, w.second.competitors, 'Your own additions are kept for your next reports.') }}
+{{ dropdown('compare', 'What do we compare? (what is alike)', options.compare|list + w.custom.compare, w.second.compare) }}
+{{ dropdown('contrast', 'What do we contrast? (what differs)', options.contrast|list + w.custom.contrast, w.second.contrast) }}
+<label>Notes on the competitors <textarea name="notes" rows="4" maxlength="4000">{{ w.second.notes }}</textarea></label>
+<h2>Rewrite the report</h2>
+<p class="sm">Rewrite your first-pass finding as the report, using what the competitors did and did not do. The first-pass report stays on the right (below the form on a phone).</p>
+<label>Report text <textarea name="body" rows="20" maxlength="50000">{{ w.body }}</textarea></label>
+<details class="help"><summary>Formatting guide</summary><p><code># Heading</code> &nbsp; <code>## Subheading</code> &nbsp; <code>**bold**</code> &nbsp; <code>*italic*</code> &nbsp; <code>- bullet</code> &nbsp; <code>1. numbered</code> &nbsp; <code>&gt; quote</code> &nbsp; <code>---</code> line &nbsp; <code>[text](https://link)</code></p>
+<p class="sm">Raw HTML is never run. The published article keeps the words and drops the marks. <button name="action" value="preview" class="secondary">Save and preview</button></p></details></div>
+<div class="right">{{ firstpass_panel(v) }}</div></div></fieldset>{{ actionbar(v, tab, 'third pass', editable) }}</form>{% endblock %}

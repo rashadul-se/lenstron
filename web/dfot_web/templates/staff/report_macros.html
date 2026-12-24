@@ -1,11 +1,16 @@
 {% macro csrf() %}<input type="hidden" name="csrf" value="{{ csrf_token() }}">{% endmacro %}
 {% macro flashbox() %}{% if flash %}<p class="{{ 'error' if flash.error else 'ok' }}" role="{{ 'alert' if flash.error else 'status' }}">{{ flash.text }}</p>{% endif %}{% endmacro %}
-{% macro subnav(v, tab) %}<nav class="tabs" aria-label="Report">
-<a href="/staff/reports">&larr; All reports</a>
-<a href="/staff/reports/{{ v.id }}"{% if tab == 'work' %} class="on"{% endif %}>Develop</a>
-<a href="/staff/reports/{{ v.id }}/history"{% if tab == 'history' %} class="on"{% endif %}>History (git)</a>
-<a href="/staff/reports/{{ v.id }}/investigate"{% if tab == 'investigate' %} class="on"{% endif %}>Investigate</a>
-<a href="/staff/reports/{{ v.id }}/preview"{% if tab == 'preview' %} class="on"{% endif %}>Preview</a></nav>{% endmacro %}
+{% macro workspace(v, tab) %}{% set names = [('basics', 'Basics'), ('first', 'First pass'), ('second', 'Second pass'), ('third', 'Third pass'), ('conclusion', 'Conclusion'), ('submission', 'Submission')] %}
+{% set done = v.stages.values()|select('equalto', 'done')|list|length %}
+<nav class="stepper" aria-label="Investigation progress"><ol>{% for key, label in names %}{% set st = v.stages[key] %}
+<li class="{{ st }}{% if key == tab %} here{% endif %}">{% if st == 'locked' %}<span aria-disabled="true"><i>{{ loop.index }}</i><b>{{ label }}</b><small>locked</small></span>
+{% else %}<a href="/staff/reports/{{ v.id }}{{ '' if key == 'basics' else '/' ~ key }}"{% if key == tab %} aria-current="page"{% endif %}><i>{{ '✔' if st == 'done' else loop.index }}</i><b>{{ label }}</b><small>{{ st }}</small></a>{% endif %}</li>{% endfor %}</ol>
+<p class="sm"><progress max="4" value="{{ done }}"></progress> {{ done }} of 4 passes committed</p></nav>
+<nav class="toolbar" aria-label="Report tools"><a href="/staff/reports">&larr; All reports</a>
+<a href="/staff/reports/{{ v.id }}/history"{% if tab == 'history' %} aria-current="page"{% endif %}>History (git)</a>
+<a href="/staff/reports/{{ v.id }}/investigate"{% if tab == 'investigate' %} aria-current="page"{% endif %}>Investigate</a>
+<a href="/staff/reports/{{ v.id }}/preview"{% if tab == 'preview' %} aria-current="page"{% endif %}>Preview</a></nav>{% endmacro %}
+{% macro subnav(v, tab) %}{{ workspace(v, tab) }}{% endmacro %}
 {% macro gitbar(v) %}<div class="gitbar"><span class="badge {{ v.state }}">{{ v.state }}</span>
 <span>branch <code>{{ v.branch }}</code>{% if v.head %} at <code>{{ v.head[:8] }}</code>{% else %} (no commits yet){% endif %}</span>
 <span class="{{ 'dirty' if v.dirty else 'clean' }}">{% if v.merging %}merging {{ v.merging.source }}{% elif v.unborn %}uncommitted: first commit pending{% elif v.dirty %}{{ v.changes|length }} changed field(s) not committed{% else %}working copy clean{% endif %}</span>
@@ -16,3 +21,18 @@
 {% elif m.kind == 'audio' %}<audio controls preload="none" src="/staff/reports/{{ v.id }}/media/{{ m.id }}"></audio>
 {% else %}<video controls preload="none" width="320" src="/staff/reports/{{ v.id }}/media/{{ m.id }}"></video>{% endif %}
 <span class="sm">{{ m.name }} · {{ (m.size / 1000)|round|int }} KB</span>{% endif %}{% endmacro %}
+{# a drop-down menu of tick boxes with an "add new" box: works without scripts and with a thumb #}
+{% macro dropdown(name, label, choices, selected, hint='') %}<details class="dd"><summary><span class="ddl">{{ label }}</span><span class="ddv">{% if selected %}{{ selected|join(', ') }}{% else %}Choose…{% endif %}</span></summary>
+<div class="ddbody">{% for o in choices %}<label class="opt"><input type="checkbox" name="{{ name }}" value="{{ o }}"{% if o in selected %} checked{% endif %}><span>{{ o }}</span></label>{% endfor %}
+<label class="addnew">Add a new option<input name="{{ name }}_new" maxlength="400" placeholder="Type one, or several separated by commas"></label>{% if hint %}<p class="sm">{{ hint }}</p>{% endif %}</div></details>{% endmacro %}
+{% macro pick_one(name, label, choices, selected) %}<label>{{ label }}<select name="{{ name }}"><option value="">Choose…</option>{% for o in choices %}<option{% if o == selected %} selected{% endif %}>{{ o }}</option>{% endfor %}</select></label>
+<label class="addnew">&hellip;or add a new one <input name="{{ name }}_new" maxlength="80"></label>{% endmacro %}
+{% macro likert(name, value, label) %}<fieldset class="likert"><legend>{{ label }}</legend><div class="scale">{% for n, text in options.likert %}<label class="lk"><input type="radio" name="{{ name }}" value="{{ n }}"{% if value == n or value|string == n|string %} checked{% endif %}><span><b>{{ n }}</b><small>{{ text }}</small></span></label>{% endfor %}</div>
+<p class="sm"><meter min="0" max="5" low="2" high="3.5" optimum="5" value="{{ value or 0 }}"></meter> {{ (value|string + ' of 5') if value else 'not rated yet' }}</p></fieldset>{% endmacro %}
+{% macro firstpass_panel(v, title='The first-pass report') %}{% set w = v.work %}<aside class="refpanel"><h2>{{ title }}</h2>
+<h3>Summary</h3><p>{{ w.first.summary or 'Not written yet.' }}</p><h3>Finding</h3><p>{{ w.first.finding or 'Not written yet.' }}</p>
+<p><span class="pill">{{ w.first.validity or 'validity not chosen' }}</span></p>
+<h3>Strength</h3><p><meter min="0" max="5" low="2" high="3.5" optimum="5" value="{{ w.first.strength }}"></meter> {{ w.first.strength or 0 }} of 5 overall</p>
+<h3>Sources</h3>{% for s in w.sources %}<p class="src"><b>{{ s.title or 'Untitled source' }}</b><br><span class="sm">{{ dict(options.source_kinds).get(s.kind, s.kind) }} · {{ s.privacy }}</span><br><meter min="0" max="5" low="2" high="3.5" optimum="5" value="{{ s.strength }}"></meter> {{ s.strength }} of 5</p>{% else %}<p class="sm">No sources yet.</p>{% endfor %}</aside>{% endmacro %}
+{% macro actionbar(v, tab, next_label, editable) %}{% if editable %}<div class="actionbar"><button name="action" value="save" class="secondary">Save</button>
+{% if next_label %}<label class="commitline">Commit line <input name="message" maxlength="400" placeholder="One line on what this pass found" autocomplete="off"></label><button name="action" value="advance">Commit and move to {{ next_label }}</button>{% endif %}</div>{% endif %}{% endmacro %}

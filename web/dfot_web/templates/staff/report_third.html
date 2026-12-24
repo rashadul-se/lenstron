@@ -1,0 +1,16 @@
+{% extends "staff/base.html" %}{% from "staff/report_macros.html" import csrf, flashbox, workspace, gitbar, dropdown, actionbar with context %}
+{% block title %}Third pass{% endblock %}
+{% block content %}{% set w = v.work %}{% set editable = v.state in ('draft', 'changes') %}
+<h1 id="top">{{ w.title }}: third pass</h1>{{ workspace(v, tab) }}{{ flashbox() }}
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}{{ gitbar(v) }}
+{% if v.gate.third and editable %}<details class="todo"><summary>{{ v.gate.third|length }} thing(s) left before you can move on</summary><ul class="tight">{% for g in v.gate.third %}<li>{{ g }}</li>{% endfor %}</ul></details>{% endif %}
+<form method="post" class="report" action="/staff/reports/{{ v.id }}/third">{{ csrf() }}<fieldset class="plain"{% if not editable %} disabled{% endif %}>
+<div class="split"><div class="left"><h2>Perspectives and theories</h2>
+{{ dropdown('impact', 'Impact (textbook perspectives)', options.impact|list + w.custom.impact, w.third.impact) }}
+{{ dropdown('media_theory', 'Mass media theory', options.media_theory|list + w.custom.media_theory, w.third.media_theory) }}
+{{ dropdown('crisis_theory', 'Crisis theory', options.crisis_theory|list + w.custom.crisis_theory, w.third.crisis_theory) }}
+{{ dropdown('crim_theory', 'Criminology and penology theory', options.crim_theory|list + w.custom.crim_theory, w.third.crim_theory) }}
+<h2>Summarise</h2><label>Third-pass summary: what do these perspectives add to the report? <textarea name="summary" rows="8" maxlength="4000">{{ w.third.summary }}</textarea></label></div>
+<div class="right"><aside class="refpanel"><h2>So far</h2><h3>First pass</h3><p>{{ w.first.summary }}</p><p><span class="pill">{{ w.first.validity }}</span> strength {{ w.first.strength }} of 5</p>
+<h3>Second pass</h3><p class="sm">Competitors: {{ w.second.competitors|join(', ') or 'none' }}</p><p class="sm">Compared: {{ w.second.compare|join(', ') or 'none' }}</p><p class="sm">Contrasted: {{ w.second.contrast|join(', ') or 'none' }}</p>
+<h3>Report text</h3><p class="sm">{{ w.body[:400] }}{% if w.body|length > 400 %}…{% endif %}</p></aside></div></div></fieldset>{{ actionbar(v, tab, 'the conclusion', editable) }}</form>{% endblock %}

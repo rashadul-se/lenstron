@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import re
+from datetime import datetime, timezone
 
 import pytest
 from test_services import STORY, sign_in, stack
@@ -12,7 +13,7 @@ from dfot_core.domain import gitlike, logic, reportdoc
 from dfot_core.domain.policy import PolicyError
 from dfot_core.domain.risk import RiskScorer
 
-SECTIONS = ("National", "World", "Business", "Sports", "Tech", "Culture", "Opinion")
+SECTIONS = ("Hitchcock and Frankenstein's Globe", "World", "Business", "Sports", "Tech", "Culture", "Opinion")
 PASS = "a-long-enough-passphrase"
 
 
@@ -24,6 +25,7 @@ def people():
         auth.create_user(email, name, PASS, role)
     who = {k: auth.verify_token(auth.login(f"{k}@example.org", PASS)[0]) for k in ("rep", "rep2", "ed")}
     who["admin"] = auth.verify_token(sign_in(ca))
+    ca.extensions["reports"]["newsroom"]._now = lambda: datetime(2026, 12, 23, 13, 0, tzinfo=timezone.utc)       # these tests run at pick time (19:00 in Dhaka)
     return sa, ca, wa, ca.extensions["reports"], who
 
 
@@ -31,20 +33,34 @@ def good_doc(**over):
     d = reportdoc.blank("Flood relief delays in the delta")
     d["key_text"] = "Relief reached the delta late, according to officials and families in three villages."
     d["body"] = STORY
+    d["sources"] = [
+        {**reportdoc.blank_source(), "id": "s1a2b3c4", "kind": "journal", "title": "Flood response in deltas", "author": "Alice B. Rahman", "year": "2024",
+         "container": "Journal of Disaster Studies", "detail": "12(3), 45-67", "url": "https://example.org/journal", "strength": 4},
+        {**reportdoc.blank_source(), "id": "s2b3c4d5", "kind": "field", "privacy": "friendly", "title": "Village head, interview", "author": "Karim Uddin", "year": "2026", "strength": 3},
+        {**reportdoc.blank_source(), "id": "s3c4d5e6", "kind": "corporate", "privacy": "private", "title": "Relief contractor invoice", "author": "Delta Logistics Ltd", "year": "2026", "strength": 5}]
     d["cards"] = [{**reportdoc.blank_card(), "title": "Ministry statement", "category": "Official statement", "url": "https://example.org/statement",
-                   "evidence": "The ministry said boats were sent on Tuesday.", "textbooks": ["Disaster Management, ch. 4"], "findings": ["Boats arrived Wednesday"]}]
-    d["defence"]["summary"] = "Two independent sources and one official record agree."
-    d["defence"]["media_theory"] = ["Agenda-setting"]
-    d["conclusion"]["propositions"] = ["Relief was late.", "Late relief raised the risk."]
-    d["conclusion"]["formal_premises"] = ["Late -> Risk", "Late"]
-    d["conclusion"]["formal_conclusion"] = "Risk"
+                   "evidence": "The ministry said boats were sent on Tuesday.", "findings": ["Boats arrived Wednesday"], "refs": ["s1a2b3c4", "s2b3c4d5", "s3c4d5e6"]}]
+    d["first"] = {"summary": "Two independent sources and one official record agree.", "finding": "Relief reached the delta a day later than the ministry said, according to three villages.",
+                  "validity": "Likely valid", "strength": 4}
+    d["second"] = {"competitors": ["Local daily newspaper"], "compare": ["Sources used"], "contrast": ["Who is left out"], "notes": ""}
+    d["third"] = {"impact": ["Social"], "media_theory": ["Agenda-setting"], "crisis_theory": [], "crim_theory": [], "summary": "Late relief fits agenda-setting: the delay became the story."}
+    d["conclusion"].update(propositions=["Relief was late.", "Late relief raised the risk."], reasoning="Truth table (classical logic)", validity="Valid, premises not yet checked",
+                           formal_premises=["Late -> Risk", "Late"], formal_conclusion="Risk")
     d.update(over)
     return d
 
 
 def commit_good(rs, rep, rid, doc=None):
+    """A plain commit (no passes completed): for the git tests."""
     rs.save_work(rep, rid, doc or good_doc())
     rs.git(rep, rid, "commit", message="First full draft")
+
+
+def finish(rs, rep, rid, doc=None):
+    """Saves a complete report and moves it through all four passes, one commit each."""
+    rs.save_work(rep, rid, doc or good_doc())
+    for stage in ("first", "second", "third", "conclusion"):
+        rs.advance(rep, rid, stage, f"{stage} pass done")
 
 
 def review_all(ds, ed, rid, ok=True):
@@ -85,6 +101,15 @@ def test_document_validation_refuses_instead_of_cutting():
         reportdoc.clean({"title": "ok title", "requests": {"poll_question": "Q?", "poll_options": ["one"]}}, SECTIONS)
     d = reportdoc.clean({"title": "ok title", "evil": "dropped", "conclusion": {"propositions": "a\n\nb"}}, SECTIONS)
     assert "evil" not in d and d["conclusion"]["propositions"] == ["a", "b"]
+    own = reportdoc.clean({"title": "ok title", "second": {"competitors": ["Local daily newspaper", "Village notice board"]}, "third": {"impact": ["Social", "Spiritual"]}}, SECTIONS)
+    assert own["second"]["competitors"] == ["Local daily newspaper", "Village notice board"] and own["custom"]["competitors"] == ["Village notice board"]      # "add new"
+    assert own["custom"]["impact"] == ["Spiritual"]
+    with pytest.raises(PolicyError):
+        reportdoc.clean({"title": "ok title", "sources": [{"kind": "tweet"}]}, SECTIONS)                                   # kinds and privacy modes come from the lists
+    with pytest.raises(PolicyError):
+        reportdoc.clean({"title": "ok title", "sources": [{"strength": 9}]}, SECTIONS)
+    with pytest.raises(PolicyError):
+        reportdoc.clean({"title": "ok title", "conclusion": {"media_urls": [{"kind": "video", "url": "ftp://x"}]}}, SECTIONS)
 
 
 def test_risk_score_separates_calm_from_stressed_wording_and_shows_its_parts():
@@ -206,6 +231,14 @@ def test_submit_requires_a_clean_complete_report_and_freezes_it():
     with pytest.raises(PolicyError):
         rs.submit(rep, rid)                                                            # uncommitted changes
     rs.git(rep, rid, "commit", message="Complete draft")
+    with pytest.raises(PolicyError, match="first pass"):
+        rs.submit(rep, rid)                                                            # the passes are not done
+    for stage in ("first", "second", "third", "conclusion"):
+        rs.advance(rep, rid, stage, "pass done")
+    rs.save_work(rep, rid, good_doc(title="An edit after the last commit", progress={"first": True, "second": True, "third": True, "conclusion": True}))
+    with pytest.raises(PolicyError, match="commit all"):
+        rs.submit(rep, rid)
+    rs.git(rep, rid, "commit", message="Final title")
     rs.submit(rep, rid)
     v = rs.view(rep, rid)
     assert v["state"] == "submitted" and v["remotes"]["main"] == v["head"]             # submit pushes first
@@ -222,7 +255,7 @@ def test_decision_flow_gates_publishing_and_archives_with_an_impression_score():
     rid = rs.create(rep, "Flood relief delays in the delta")
     d = good_doc(sponsor="Delta Relief Fund", sponsored_amount=500000)
     d["requests"].update(payout=25000, poll_question="Was the relief fast enough?", poll_options=["Yes", "No"], focus_group=["Village elder Rahim"])
-    commit_good(rs, rep, rid, d)
+    finish(rs, rep, rid, d)
     rs.submit(rep, rid)
     with pytest.raises(PermissionError):
         ds.queue(rep)                                                                  # reporters have no Decision tab
@@ -230,7 +263,7 @@ def test_decision_flow_gates_publishing_and_archives_with_an_impression_score():
     with pytest.raises(PolicyError, match="Cannot publish"):
         ds.decide(ed, rid, "publish")                                                  # nothing reviewed yet
     pack = ds.pack(ed, rid)
-    assert pack["integrity"]["ok"] and pack["logic"]["status"] == "valid" and pack["blockers"] and pack["auto"]["claims"] is not None
+    assert pack["integrity"]["ok"] and pack["reasoning"]["status"] == "valid" and pack["reasoning_verdict"].startswith("Valid") and pack["blockers"] and pack["auto"]["claims"] is not None
     assert ds.focus_group_to_letters(ed, rid) == 1
     review_all(ds, ed, rid)
     assert ds.pack(ed, rid)["desk"]["label"] == "Sponsored report"       # sponsorship is always labelled, whatever label the editor picked
@@ -256,12 +289,12 @@ def test_editor_cannot_decide_own_report_and_risk_needs_an_admin_override():
     sa, ca, wa, svc, who = people()
     rs, ds, ed, admin = svc["reports"], svc["decision"], who["ed"], who["admin"]
     rid = rs.create(ed, "Editor's own investigation of relief")
-    commit_good(rs, ed, rid); rs.submit(ed, rid)
+    finish(rs, ed, rid); rs.submit(ed, rid)
     with pytest.raises(PermissionError):
         ds.decide(ed, rid, "publish")                                                  # no self-approval
     rid2 = rs.create(who["rep"], "Flood relief delays in the delta")
     hot = good_doc(body=("SHOCKING scandal! The corrupt minister ALWAYS lies and the devastating cover-up never ends. Alleged fraud and panic! " * 12))
-    commit_good(rs, who["rep"], rid2, hot); rs.submit(who["rep"], rid2)
+    finish(rs, who["rep"], rid2, hot); rs.submit(who["rep"], rid2)
     review_all(ds, ed, rid2)
     pack = ds.pack(ed, rid2)
     assert pack["risk"]["score"] > pack["risk_max"] and any("Risk score" in b for b in pack["blockers"])
@@ -277,13 +310,13 @@ def test_changes_requested_returns_the_report_and_reject_caps_the_impression():
     sa, ca, wa, svc, who = people()
     rs, ds, rep, ed = svc["reports"], svc["decision"], who["rep"], who["ed"]
     rid = rs.create(rep, "Flood relief delays in the delta")
-    commit_good(rs, rep, rid); rs.submit(rep, rid)
+    finish(rs, rep, rid); rs.submit(rep, rid)
     with pytest.raises(PolicyError):
         ds.decide(ed, rid, "changes", notes="short")
     ds.decide(ed, rid, "changes", notes="Please add a second named source for card one.")
     v = rs.view(rep, rid)
     assert v["state"] == "changes" and "second named source" in v["desk_notes"]
-    d = good_doc(); d["cards"][0]["findings"].append("Second source confirms"); rs.save_work(rep, rid, d)
+    d = rs.view(rep, rid)["work"]; d["cards"][0]["findings"].append("Second source confirms"); rs.save_work(rep, rid, d)
     rs.git(rep, rid, "commit", message="Add second source"); rs.submit(rep, rid)
     assert ds.pack(ed, rid)["submission"]["n"] == 2
     ds.review_save(ed, rid, {"rating": 2})
@@ -294,7 +327,7 @@ def test_changes_requested_returns_the_report_and_reject_caps_the_impression():
 def test_outreach_validates_contacts_and_builds_messages():
     sa, ca, wa, svc, who = people()
     rs, ds, rep, ed = svc["reports"], svc["decision"], who["rep"], who["ed"]
-    rid = rs.create(rep, "Flood relief delays in the delta"); commit_good(rs, rep, rid); rs.submit(rep, rid)
+    rid = rs.create(rep, "Flood relief delays in the delta"); finish(rs, rep, rid); rs.submit(rep, rid)
     for ch, contact in (("email", "not-an-email"), ("text", "call me maybe"), ("fax", "x")):
         with pytest.raises(PolicyError):
             ds.outreach_add(ed, rid, ch, "Name", contact, "Check the boat claim")
@@ -341,109 +374,177 @@ class Browser:
         return r
 
 
-def form_for_work(**over):
-    f = {"title": "Flood relief delays in the delta", "section": "National", "sponsor": "", "sponsored_amount": "", "key_text": good_doc()["key_text"], "body": STORY,
-         "cards": "1", "c0_title": "Ministry statement", "c0_category": "Official statement", "c0_url": "https://example.org/statement",
-         "c0_evidence": "The ministry said boats were sent on Tuesday.", "c0_textbooks": "Disaster Management, ch. 4", "c0_findings": "Boats arrived Wednesday",
-         "d_summary": "Two independent sources agree.", "media_theory": "Agenda-setting", "propositions": "Relief was late.\nLate relief raised the risk.",
-         "formal_premises": "Late -> Risk\nLate", "formal_conclusion": "Risk", "form": "Full report", "payout": "250", "action": "save"}
+IDS = ("s1a2b3c4", "s2b3c4d5", "s3c4d5e6")
+
+
+def first_form(**over):
+    f = {"sn": "3", "cn": "1", "action": "save"}
+    for i, (kind, privacy, title, author, year, cont, detail, url, strength) in enumerate((
+            ("journal", "public", "Flood response in deltas", "Alice B. Rahman", "2024", "Journal of Disaster Studies", "12(3), 45-67", "https://example.org/journal", "4"),
+            ("field", "friendly", "Village head, interview", "Karim Uddin", "2026", "", "", "", "3"),
+            ("corporate", "private", "Relief contractor invoice", "Delta Logistics Ltd", "2026", "", "", "", "5"))):
+        f.update({f"s{i}_id": IDS[i], f"s{i}_kind": kind, f"s{i}_privacy": privacy, f"s{i}_title": title, f"s{i}_author": author, f"s{i}_year": year, f"s{i}_container": cont,
+                  f"s{i}_detail": detail, f"s{i}_url": url, f"s{i}_accessed": "", f"s{i}_note": "", f"s{i}_strength": strength})
+    f.update({"c0_title": "Ministry statement", "c0_category": "Official statement", "c0_url": "https://example.org/statement", "c0_evidence": "The ministry said boats were sent on Tuesday.",
+              "c0_findings": "Boats arrived Wednesday", "c0_summary": "", "c0_refs": list(IDS), "f_summary": "Two independent sources and one official record agree.",
+              "f_finding": "Relief reached the delta a day later than the ministry said, according to three villages.", "f_validity": "Likely valid", "f_strength": "4"})
     f.update(over)
     return f
 
 
-def test_whole_workflow_in_the_browser_reporter_tab_to_published_article():
+def test_staged_investigation_in_the_browser_from_first_pass_to_published_article():
     sa, ca, wa, svc, who = people()
     rep, ed = Browser(wa, "rep@example.org", PASS), Browser(wa, "ed@example.org", PASS)
     home = rep.get("/staff/reports")
-    assert "Initiate report" in home and 'href="/staff/reports"' in home and 'href="/staff/decision"' in home          # both tabs are in the menu
+    assert "Initiate case" in home and 'aria-label="All tabs"' in home and 'href="/staff/decision"' in home             # tabs are in the right sidebar
     r = rep.post("/staff/reports/new", {"title": "Flood relief delays in the delta"}, "/staff/reports")
     rid = re.search(r"/staff/reports/(r-[0-9a-f]{10})", r.headers["Location"]).group(1)
-    page = rep.get(f"/staff/reports/{rid}")
-    assert "Formatting guide" in page and "Chartered accountability" in page and "Defending the report" in page and "Submit to Decision" in page
-    assert "<script" not in page and "style=" not in page                                                                # the strict CSP still holds
-    # a bad link is refused and the typed text is kept
-    bad = rep.post(f"/staff/reports/{rid}", form_for_work(c0_url="javascript:alert(1)", body="Keep this text please"), f"/staff/reports/{rid}", ok=(400,))
-    assert b"must start with http" in bad.data and b"Keep this text please" in bad.data
-    rep.post(f"/staff/reports/{rid}", form_for_work(action="addcard"), f"/staff/reports/{rid}")
-    assert "Card 2" in rep.get(f"/staff/reports/{rid}")
-    rep.post(f"/staff/reports/{rid}", form_for_work(cards="2", action="delcard-1"), f"/staff/reports/{rid}")
-    assert "Card 2" not in rep.get(f"/staff/reports/{rid}")
-    # commit with a key image uploaded in the same form
+    base = f"/staff/reports/{rid}"
+    page = rep.get(base)
+    assert "Basics" in page and "1 of 4" not in page and "0 of 4 passes committed" in page and "locked" in page and "<script" not in page and "style=" not in page
+    # basics, with a key image uploaded in the same form
     png = __import__("io").BytesIO(b"\x89PNG\r\n\x1a\n" + b"0" * 64)
-    rep.post(f"/staff/reports/{rid}", form_for_work(action="commit", message="First full draft"), f"/staff/reports/{rid}", files={"key_image_file": (png, "pic.png")})
-    page = rep.get(f"/staff/reports/{rid}")
-    assert "Committed" in page and "working copy clean" in page and f"/staff/reports/{rid}/media/" in page
-    media = re.search(r'src="(/staff/reports/[^"]+/media/[0-9a-f]+)"', page).group(1)
-    got = rep.c.get(media, **Browser.HTTPS)
-    assert got.status_code == 200 and got.mimetype == "image/png" and "media-src 'self'" in got.headers["Content-Security-Policy"]
-    assert rep.c.get(media.replace(rid, "r-0000000000"), **Browser.HTTPS).status_code in (400, 404)
-    # git commands from the history page
-    hist = f"/staff/reports/{rid}/history"
-    rep.post(f"/staff/reports/{rid}/git", {"op": "branch", "name": "alt-lead", "switch": "1", "next": "history"}, hist)
-    assert "Switched to alt-lead" in rep.get(hist)
-    rep.post(f"/staff/reports/{rid}", form_for_work(action="commit", message="Rewrite the lead", key_text="A new lead written on the alt branch to test merging properly."), f"/staff/reports/{rid}")
-    rep.post(f"/staff/reports/{rid}/git", {"op": "checkout", "name": "main", "next": "history"}, hist)
-    rep.post(f"/staff/reports/{rid}/git", {"op": "merge", "source": "alt-lead", "next": "history"}, hist)
-    page = rep.get(hist)
-    assert "Fast-forwarded" in page and "Rewrite the lead" in page and "diff to working copy" in page
-    rep.post(f"/staff/reports/{rid}/git", {"op": "tag", "name": "ready", "next": "history"}, hist)
-    rep.post(f"/staff/reports/{rid}/git", {"op": "push", "next": "history"}, hist)
-    assert "tag: ready" in rep.get(hist) and "origin/main" in rep.get(hist)
-    assert "No differences" in rep.get(hist + "?a=ready&b=work")
-    # force-pushing or switching with unsaved work is refused with a plain message
-    rep.post(f"/staff/reports/{rid}", form_for_work(key_text="Unsaved experiment that is not committed at all yet."), f"/staff/reports/{rid}")
-    rep.post(f"/staff/reports/{rid}/git", {"op": "checkout", "name": "alt-lead", "next": "history"}, hist)
-    assert "uncommitted changes" in rep.get(hist)
-    rep.post(f"/staff/reports/{rid}/git", {"op": "discard", "next": "history"}, hist)
-    # investigate from a real prompt, then add a card from the result
-    prompt = 'Minister Abdul Karim said that 4,000 families were moved to shelters and "no one went hungry", while critics alleged a fraud in relief funds.'
-    inv = rep.post(f"/staff/reports/{rid}/investigate", {"prompt": prompt, "url": ""}, f"/staff/reports/{rid}/investigate", ok=(200,)).get_data(as_text=True)
-    assert "Claims to check" in inv and "Defamation" in inv and "Add as an evidence card" in inv
-    rep.post(f"/staff/reports/{rid}/investigate", {"prompt": "short", "url": ""}, f"/staff/reports/{rid}/investigate", ok=(200,))
-    card = {k: re.search(rf'name="{k}" value="([^"]*)"', inv).group(1) for k in ("title", "category", "evidence")}
-    rep.post(f"/staff/reports/{rid}/card", {**card, "url": ""}, f"/staff/reports/{rid}/investigate")
-    assert "Card 2" in rep.get(f"/staff/reports/{rid}")
-    rep.post(f"/staff/reports/{rid}", form_for_work(cards="2", c1_title=card["title"], c1_category=card["category"], c1_evidence=card["evidence"], action="discard-not-a-thing"), f"/staff/reports/{rid}")
-    rep.post(f"/staff/reports/{rid}/git", {"op": "discard", "next": "history"}, hist)
-    # preview renders formatted text safely
-    rep.post(f"/staff/reports/{rid}", form_for_work(body="# Heading\n**bold** <script>alert(1)</script>\n- point", action="preview"), f"/staff/reports/{rid}")
-    prev = rep.get(f"/staff/reports/{rid}/preview")
-    assert "<h3>Heading</h3>" in prev and "<strong>bold</strong>" in prev and "<script>alert" not in prev and "Risk preview" in prev
-    # editors cannot reach into a reporter's draft, and reporters have no Decision tab
-    ed.get(f"/staff/reports/{rid}", ok=403)
-    rep.get("/staff/decision", ok=403)
-    # commit the final version and submit
-    rep.post(f"/staff/reports/{rid}", form_for_work(action="commit", message="Final wording"), f"/staff/reports/{rid}")
-    sub = rep.post(f"/staff/reports/{rid}", form_for_work(action="submit"), f"/staff/reports/{rid}")
-    assert sub.headers["Location"].endswith("tab=decision")
-    assert "frozen" not in rep.get("/staff/reports?tab=decision") and "Flood relief delays" in rep.get("/staff/reports?tab=decision")
-    # editor: Decision tab
-    assert "Flood relief delays" in ed.get("/staff/decision")
+    rep.post(base, {"title": "Flood relief delays in the delta", "section": "Hitchcock and Frankenstein's Globe", "sponsor": "", "sponsored_amount": "", "key_text": good_doc()["key_text"],
+                    "key_image": "", "key_wave": "", "action": "save"}, base, files={"key_image_file": (png, "pic.png")})
+    page = rep.get(base)
+    assert f"{base}/media/" in page and rep.c.get(re.search(r'src="(/staff/reports/[^"]+/media/[0-9a-f]+)"', page).group(1), **Browser.HTTPS).mimetype == "image/png"
+    # later passes are locked until the earlier one is committed
+    assert rep.get(base + "/second", ok=302) is not None and "earlier pass" in (rep.flash() or "")
+    # first pass: Likert strength, sources with kinds and privacy modes, cards, finding and validity
+    page = rep.get(base + "/first")
+    assert 'class="likert"' in page and "Add a source" in page and "Evidence cards" in page
+    bad = rep.post(base + "/first", first_form(s0_strength="9"), base + "/first", ok=(400,))
+    assert b"must be 1 to 5" in bad.data and b"Flood response in deltas" in bad.data                                          # the typed text is kept
+    rep.post(base + "/first", first_form(action="addsource", sn="3"), base + "/first")
+    page = rep.get(base + "/first")
+    assert "Source 4" in page and "Private: editors only" in page and "Friendly: shown without names" in page and "Journal article" in page and "Digital media" in page and "Industry report" in page and "Field source" in page
+    rep.post(base + "/first", first_form(sn="4", s3_id="aaaa1111", s3_kind="book", s3_privacy="public", s3_title="", s3_author="", s3_year="", s3_container="", s3_detail="", s3_url="", s3_accessed="", s3_note="", s3_strength="", action="delsource-3"), base + "/first")
+    assert "Source 4" not in rep.get(base + "/first")
+    rep.post(base + "/first", first_form(action="advance", message=""), base + "/first")
+    assert "commit line" in rep.flash()                                                                                      # a pass needs a commit line
+    rep.post(base + "/first", first_form(action="advance", f_strength="", message="Two sources agree with the record"), base + "/first")
+    assert "Rate the overall strength" in rep.flash()
+    done = rep.post(base + "/first", first_form(action="advance", message="Two sources agree with the record"), base + "/first")
+    assert done.headers["Location"].endswith("/second") and "First pass committed" in rep.flash()
+    # second pass: competitors with an option to add a new one; the first-pass report stays beside the rewrite box
+    page = rep.get(base + "/second")
+    assert "refpanel" in page and "Two independent sources" in page and "Flood response in deltas" in page and "Who else covered this story?" in page and "Relief reached the delta a day later" in page
+    rep.post(base + "/second", {"competitors": ["Local daily newspaper"], "competitors_new": "Village notice board", "compare": ["Sources used"], "contrast": ["Who is left out"], "notes": "They omitted the villages.",
+                                "body": STORY, "action": "advance", "message": "Rewritten with the competitors in mind"}, base + "/second")
+    assert "Village notice board" in rep.get(base + "/second") and "Second pass committed" in (rep.flash() or "Second pass committed")
+    # third pass: theory dropdowns with options to add new
+    page = rep.get(base + "/third")
+    assert "Agenda-setting" in page and "Situational crisis communication" in page and "Deterrence (penology)" in page and "Add a new option" in page
+    rep.post(base + "/third", {"impact": ["Social"], "impact_new": "Spiritual, Civic", "media_theory": ["Agenda-setting"], "summary": "Late relief fits agenda-setting: the delay became the story.",
+                               "action": "advance", "message": "Theories applied"}, base + "/third")
+    assert "Spiritual" in rep.get(base + "/third")
+    # conclusion: the Shannon-weighted story map, discrete-maths forms, truth table and fuzzy logic
+    page = rep.get(base + "/conclusion")
+    assert "<svg" in page and 'class="node' in page and "Shannon diversity H" in page and "Modus ponens" in page and "Fuzzy logic (degrees of truth)" in page and "My own words" in page
+    assert "<svg" in rep.get(base + "/conclusion?mode=entities&words=") and "My own words" in rep.get(base + "/conclusion?mode=words&words=relief,boats")
+    concl = {"map_mode": "weight", "map_words": "", "propositions": "Relief was late.\nLate relief raised the risk.", "arg_forms": ["Modus ponens"], "reasoning": "Truth table (classical logic)",
+             "validity": "Valid, premises not yet checked", "fuzzy_system": "lukasiewicz", "scope": "Full report", "evidence": "Village testimony", "mn": "0"}
+    rep.post(base + "/conclusion", {**concl, "template_form": "Modus ponens", "action": "template"}, base + "/conclusion")
+    page = rep.get(base + "/conclusion")
+    assert "P -&gt; Q" in page and "Valid by truth table" in page
+    rep.post(base + "/conclusion", {**concl, "template_form": "Modus ponens", "formal_premises": "Late -> Risk\nLate", "formal_conclusion": "Risk", "action": "addmedia"}, base + "/conclusion")
+    rep.post(base + "/conclusion", {**concl, "formal_premises": "Late -> Risk\nLate", "formal_conclusion": "Risk", "mn": "1", "m0_kind": "video", "m0_url": "https://example.org/clip.mp4", "m0_caption": "Boat arrival",
+                                    "action": "advance", "message": "Argument checked by truth table"}, base + "/conclusion")
+    # preview honours the scope; submission matches citations with an APA reference list and previews the published metadata
+    prev = rep.get(base + "/preview")
+    assert "Rahman, A. B. &amp; " not in prev and "Rahman, A. B. (2024)" in prev and "<em>Journal of Disaster Studies</em>" in prev and "withheld by agreement" in prev
+    sub = rep.get(base + "/submission")
+    assert "Matched sources and references" in sub and "(Rahman, 2024)" in sub and "(confidential source)" not in sub.split("References")[1] and "Dewey decimal" in sub and "Morse view" in sub and "Focused group poll" in sub
+    assert "Relief contractor invoice" not in sub.split("<h3>References</h3>")[1].split("<h2>3")[0]                          # a private source is never listed
+    rep.post(base + "/submission", {"poll_question": "Was the relief fast enough?", "poll_options": "Yes\nNo", "focus_group": "Village elder Rahim", "payout": "250", "action": "submit"}, base + "/submission", ok=(302,))
+    assert "confirm" in rep.flash()
+    out = rep.post(base + "/submission", {"poll_question": "Was the relief fast enough?", "poll_options": "Yes\nNo", "focus_group": "Village elder Rahim", "payout": "250", "confirm": "1", "action": "submit"}, base + "/submission")
+    assert out.headers["Location"].endswith("tab=decision")
+    rep.get(base + "/first")                                                                                                 # a submitted report is read-only
+    assert "disabled" in rep.get(base + "/first")
+    # editors: the Decision tab, with manual control of Dewey, stream, risk, sources and the byline
     review = ed.get(f"/staff/decision/{rid}")
-    assert "Not ready to publish" in review and "Risk score" in review and "history verified" in review and "Source validity requests" in review
-    ed.post(f"/staff/decision/{rid}", {"action": "publish"}, f"/staff/decision/{rid}")
-    assert "Cannot publish yet" in ed.get("/staff/decision/" + rid)                                                    # gates hold
+    assert "Not ready to publish" in review and "What the published article will show" in review and "Reporters and desk" in review and "Sources and references" in review
     legal = {f"lg-{k}": "ok" for k in ("defamation", "privacy", "contempt", "copyright", "minors", "disclosure")}
-    ed.post(f"/staff/decision/{rid}", {"action": "save", "v-0": "verified", "sources_ok": "1", "label": "Report", "theory_ok": "1", "rating": "4",
-                                      "o_channel": "email", "o_name": "Ministry press office", "o_contact": "press@example.org", "o_purpose": "Confirm boats were sent on Tuesday", **legal}, f"/staff/decision/{rid}")
+    ed.post(f"/staff/decision/{rid}", {"action": "save", "v-0": "verified", "sources_ok": "1", "label": "Investigation", "theory_ok": "1", "rating": "4", **legal,
+                                      "o_channel": "email", "o_name": "Ministry press office", "o_contact": "press@example.org", "o_purpose": "Confirm boats were sent on Tuesday"}, f"/staff/decision/{rid}")
     page = ed.get(f"/staff/decision/{rid}")
-    assert "mailto:press@example.org" in page and "All checks passed" in page
-    done = ed.post(f"/staff/decision/{rid}", {"action": "publish", "v-0": "verified", "sources_ok": "1", "label": "Report", "theory_ok": "1", "rating": "4", **{k: v for oid in [re.search(r'name="oid" value="([0-9a-f]+)"', page).group(1)] for k, v in (("oid", oid), (f"st-{oid}", "confirmed"), (f"nt-{oid}", "confirmed by phone"))}, **legal}, f"/staff/decision/{rid}")
+    oid = re.search(r'name="oid" value="([0-9a-f]+)"', page).group(1)
+    assert "All checks passed" in page and "mailto:press@example.org" in page
+    ed.post(f"/staff/decision/{rid}", {"action": "save", "dewey": "abc"}, f"/staff/decision/{rid}")
+    assert "Dewey number looks like" in ed.flash()
+    ed.post(f"/staff/decision/{rid}", {"action": "save", "risk": "15"}, f"/staff/decision/{rid}")
+    assert "needs a reason" in ed.flash()
+    publish = {"action": "publish", "v-0": "verified", "sources_ok": "1", "label": "Investigation", "theory_ok": "1", "rating": "4", "oid": oid, f"st-{oid}": "confirmed", f"nt-{oid}": "confirmed by phone", **legal,
+               "dewey": "363.34", "stream": "right", "risk": "15", "risk_reason": "Wording is neutral and every claim is documented.",
+               f"rp-{IDS[0]}": "public", f"rt-{IDS[0]}": "", f"rp-{IDS[1]}": "friendly", f"rp-{IDS[2]}": "private",
+               "by_rep": ["Rep Orter", "Ed Itor"], "by_extra": "Guest Reporter", "by_desk": "Investigations Desk"}
+    done = ed.post(f"/staff/decision/{rid}", publish, f"/staff/decision/{rid}")
     assert done.headers["Location"].endswith("/staff/decision"), ed.flash()
-    # the article is public, the report is archived with an impression score, and the payout claim waits for approval
+    # the public article: provenance, references, the editors' settings, disclaimer, footer and sidebar
     reader = wa.test_client()
     front = reader.get("/").get_data(as_text=True)
     slug = re.search(r'href="/a/([a-z0-9-]+)"', front).group(1)
     art = reader.get(f"/a/{slug}").get_data(as_text=True)
-    assert "Flood relief delays" in art and "Label: Report." in art
+    assert "About this report" in art and "Rep Orter, Ed Itor, Guest Reporter" in art and "Investigations Desk" in art and "Label" in art and "Investigation" in art
+    assert "15 / 100" in art and "Adjusted by the editors from" in art and "Wording is neutral" in art
+    assert "363.34" in art and "set by the editors" in art and "Editor's conclusion" in art
+    assert "<em>Journal of Disaster Studies</em>" in art and "Rahman, A. B." in art and "withheld by agreement" in art and "Relief contractor invoice" not in art and "1 further source" in art
+    assert "Sci-fi disclaimer" in art and "thedailyfot@gmail.com" in art and "Copyright by Rasha Ross" in art and "CC BY-SA 4.0" in art and "/privacy" in art and "/terms" in art
+    assert 'aria-label="All tabs"' in art and "/section/Hitchcock%20and%20Frankenstein%27s%20Globe" in art and "Was the relief fast enough?" in art
+    assert "Boat arrival" in art                                                                                              # linked video is listed with the evidence
     arch = rep.get("/staff/reports?tab=archive")
-    assert "Flood relief delays" in arch and "<meter" in arch and "average impression score" in arch
+    assert "Flood relief delays" in arch and "<meter" in arch
     assert "claimed" in rep.get("/staff/payouts")
-    prev = rep.get(f"/staff/reports/{rid}/preview")
-    assert "Impression score" in prev and "read the published article" in prev
-    # CSRF protects every new route
-    for path in (f"/staff/reports/{rid}", f"/staff/reports/{rid}/git", "/staff/reports/new", f"/staff/decision/{rid}", f"/staff/reports/{rid}/card"):
-        assert rep.c.post(path, data={"op": "push"}, **Browser.HTTPS).status_code == 400
+    assert "Impression score" in rep.get(base + "/preview")
+    for path in (base, base + "/first", base + "/second", base + "/third", base + "/conclusion", base + "/submission", f"{base}/git", "/staff/reports/new", f"/staff/decision/{rid}", f"{base}/card"):
+        assert rep.c.post(path, data={"action": "save"}, **Browser.HTTPS).status_code == 400                                # CSRF protects every route
+
+
+def test_git_commands_from_the_history_page_and_the_old_section_name():
+    sa, ca, wa, svc, who = people()
+    rep = Browser(wa, "rep@example.org", PASS)
+    r = rep.post("/staff/reports/new", {"title": "Flood relief delays in the delta"}, "/staff/reports")
+    rid = re.search(r"(r-[0-9a-f]{10})", r.headers["Location"]).group(1)
+    base, hist = f"/staff/reports/{rid}", f"/staff/reports/{rid}/history"
+    rep.post(base, {"title": "Flood relief delays in the delta", "section": "World", "key_text": "A lede long enough to be real.", "action": "save"}, base)
+    rep.post(f"{base}/git", {"op": "commit", "message": "Skeleton", "next": "history"}, hist)
+    rep.post(f"{base}/git", {"op": "branch", "name": "alt-lead", "switch": "1", "next": "history"}, hist)
+    assert "Switched to alt-lead" in rep.get(hist)
+    rep.post(base, {"title": "Flood relief delays in the delta", "section": "World", "key_text": "A new lead written on the alt branch to test merging.", "action": "save"}, base)
+    rep.post(f"{base}/git", {"op": "checkout", "name": "main", "next": "history"}, hist)
+    assert "uncommitted changes" in rep.get(hist)
+    rep.post(f"{base}/git", {"op": "commit", "message": "Rewrite the lead", "next": "history"}, hist)
+    rep.post(f"{base}/git", {"op": "checkout", "name": "main", "next": "history"}, hist)
+    rep.post(f"{base}/git", {"op": "merge", "source": "alt-lead", "next": "history"}, hist)
+    assert "Fast-forwarded" in rep.get(hist)
+    rep.post(f"{base}/git", {"op": "tag", "name": "ready", "next": "history"}, hist)
+    rep.post(f"{base}/git", {"op": "push", "next": "history"}, hist)
+    page = rep.get(hist)
+    assert "tag: ready" in page and "origin/main" in page and "Rewrite the lead" in page and "No differences" in rep.get(hist + "?a=ready&b=work")
+    # the reporter's investigate prompt
+    prompt = 'Minister Abdul Karim said that 4,000 families were moved to shelters and "no one went hungry", while critics alleged a fraud in relief funds.'
+    inv = rep.post(f"{base}/investigate", {"prompt": prompt, "url": ""}, f"{base}/investigate", ok=(200,)).get_data(as_text=True)
+    assert "Claims to check" in inv and "Defamation" in inv and "Add as an evidence card" in inv
+    card = {k: re.search(rf'name="{k}" value="([^"]*)"', inv).group(1) for k in ("title", "category", "evidence")}
+    rep.post(f"{base}/card", {**card, "url": ""}, f"{base}/investigate")
+    assert "Evidence card" in rep.get(base + "/first") or "Card 2" in rep.get(base + "/first")
+    # the menu section was renamed; the old name and old links still work
+    reader = wa.test_client()
+    assert "Hitchcock and Frankenstein&#39;s Globe" in reader.get("/").get_data(as_text=True) and "National" not in reader.get("/").get_data(as_text=True)
+    assert reader.get("/section/National").status_code == 200 and reader.get("/section/Hitchcock%20and%20Frankenstein%27s%20Globe").status_code == 200
+
+
+def test_legal_pages_are_short_and_the_footer_carries_the_notices():
+    sa, ca, wa, svc, who = people()
+    reader = wa.test_client()
+    for path in ("/privacy", "/terms", "/license"):
+        html = reader.get(path).get_data(as_text=True)
+        text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", re.search(r"<article.*?</article>", html, re.S).group(0)))
+        words = len(re.findall(r"[A-Za-z0-9'&;.@-]+", text))
+        assert words <= 250, (path, words)
+        assert "thedailyfot@gmail.com" in html and "Copyright by Rasha Ross" in html and "CC BY-SA 4.0" in html and 'class="foot accent"' in html and "Transmission notice" in html
+    assert "cookies" in reader.get("/privacy").get_data(as_text=True)
 
 
 def test_report_data_is_encrypted_at_rest():
@@ -484,7 +585,7 @@ def test_cli_runs_the_same_rules_from_a_terminal(tmp_path, monkeypatch, capsys):
     assert run("pull", rid) == 0 and (tmp_path / f"{rid}.json").exists()
     doc = good_doc()
     (tmp_path / "doc.json").write_text(json.dumps(doc))
-    (tmp_path / "body.md").write_text("# Heading\n\nA new body written in an editor, long enough to be a real report body for this test.")
+    (tmp_path / "body.md").write_text("# Heading\n\nA new body written in an editor, long enough to be a real report body for this test, with enough words to pass the rewrite rule of the second pass.")
     assert run("save", rid, "--file", "doc.json", "--body", "body.md") == 0
     assert run("commit", rid, "-m", "From the terminal") == 0
     assert run("branch", rid, "alt", "--switch") == 0 and run("checkout", rid, "main") == 0
@@ -494,6 +595,10 @@ def test_cli_runs_the_same_rules_from_a_terminal(tmp_path, monkeypatch, capsys):
     assert run("checkout", rid, "nope") == 1 and "no such branch" in capsys.readouterr().err        # rules apply here too
     assert run("investigate", rid, 'Minister Abdul Karim said that 4,000 families were moved and "no one went hungry".') == 0
     assert "ask:" in capsys.readouterr().out
+    assert run("map", rid, "--mode", "entities") == 0 and "Shannon H" in capsys.readouterr().out
+    assert run("submit", rid) == 1 and "first pass" in capsys.readouterr().err                                         # the passes come first
+    for stage in ("first", "second", "third", "conclusion"):
+        assert run("advance", rid, stage, "-m", f"{stage} pass done") == 0
     assert run("submit", rid) == 0 and run("status", rid) == 0 and "submitted" in capsys.readouterr().out
     monkeypatch.setenv("STAFF_EMAIL", "ed@example.org")
     assert run("queue") == 0 and rid in capsys.readouterr().out

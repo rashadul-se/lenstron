@@ -4,6 +4,8 @@ import os
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+import re
+
 from flask import Flask, Response, g, render_template, request
 from markupsafe import Markup
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -29,9 +31,16 @@ def render_markup(text: str) -> Markup:
     return Markup(markup.render_html(text))  # noqa: S704  # nosec B704
 
 
+def render_inline(text: str) -> Markup:
+    """One line of the report markup (italics, bold, links) without a paragraph around it: for reference-list entries."""
+    return Markup(re.sub(r"^<p>|</p>$", "", markup.render_html(text).strip()))  # noqa: S704  # nosec B704
+
+
 def options() -> dict:
-    return {"categories": rc.EVIDENCE_CATEGORIES, "media_theories": rc.MEDIA_THEORIES, "crisis_theories": rc.CRISIS_THEORIES, "crim_theories": rc.CRIM_THEORIES,
-            "argument_types": rc.ARGUMENT_TYPES, "validity_types": rc.VALIDITY_TYPES, "forms": rc.FORMS}
+    return {"categories": rc.EVIDENCE_CATEGORIES, "source_kinds": rc.SOURCE_KINDS, "privacy": rc.PRIVACY_MODES, "likert": rc.LIKERT, "finding_validity": rc.FINDING_VALIDITY,
+            "competitors": rc.COMPETITORS, "compare": rc.COMPARE_ITEMS, "contrast": rc.CONTRAST_ITEMS, "impact": rc.IMPACT_PERSPECTIVES, "media_theory": rc.MEDIA_THEORIES,
+            "crisis_theory": rc.CRISIS_THEORIES, "crim_theory": rc.CRIM_THEORIES, "arg_forms": rc.ARGUMENT_FORMS, "reasoning": rc.REASONING_TYPES, "validity": rc.VALIDITY_TYPES,
+            "argument_types": rc.ARGUMENT_TYPES, "scopes": rc.FORMS, "map_modes": rc.MAP_MODES, "media_kinds": rc.MEDIA_URL_KINDS}
 
 
 def create_app(core_client: SignedClient | CoreClient | None = None, service_secret: str | None = None, web_secret: str | None = None) -> Flask:
@@ -71,7 +80,7 @@ def create_app(core_client: SignedClient | CoreClient | None = None, service_sec
             x += w
         return out
 
-    app.jinja_env.filters.update(when=when, segments=segments, md=render_markup, money=lambda c: f"{(c or 0) / 100:,.2f}")
+    app.jinja_env.filters.update(when=when, segments=segments, md=render_markup, md_inline=render_inline, money=lambda c: f"{(c or 0) / 100:,.2f}")
     app.jinja_env.globals.update(site_name=site, sections=sections, morse_tree=morse_tree.render, newsroom_tz=str(tz))
 
     app.register_blueprint(make_public(core, TTLCache(max_items=1024, ttl=30), RateLimiter(240, 60), site))

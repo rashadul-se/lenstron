@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import secrets
 from decimal import Decimal, InvalidOperation
 
 from flask import Response, g, redirect, render_template, request
@@ -11,10 +12,12 @@ from flask import Response, g, redirect, render_template, request
 from dfot_common import markup
 
 from .core_client import Rejected
+from .newsroom import add_newsroom
 
 FLASH = "dfot_flash"
-MEDIA_FIELDS = (("key_image_file", "key_image"), ("key_wave_file", "key_wave"), ("support_file", "support"))
-THEORY_FIELDS = (("media_theory", "media_theory"), ("crisis_theory", "crisis_theory"), ("crim_theory", "crim_theory"))
+TABS = ("first", "second", "third", "conclusion", "submission")
+NEXT = {"basics": "first", "first": "second", "second": "third", "third": "conclusion", "conclusion": "submission"}
+TAB_LABEL = {"first": "First pass", "second": "Second pass", "third": "Third pass", "conclusion": "Conclusion", "submission": "Submission", "basics": "Basics"}
 
 
 def _cents(text: str, what: str) -> int:
@@ -31,24 +34,48 @@ def _lines(text: str) -> list:
     return [l.strip() for l in (text or "").replace("\r", "").split("\n") if l.strip()]
 
 
-def parse_doc(f) -> dict:
-    """Turns the workbench form into a report document. The core tier validates it again."""
-    cards = []
-    for i in range(min(int(f.get("cards", "0") or 0) if (f.get("cards") or "0").isdigit() else 0, 30)):
-        p = f"c{i}_"
-        card = {k: f.get(p + k, "") for k in ("title", "category", "url", "evidence", "summary")}
-        card.update({k: _lines(f.get(p + k, "")) for k in ("textbooks", "field", "corporate", "industry", "findings")})
-        cards.append(card)
-    return {"title": f.get("title", ""), "section": f.get("section", "National"), "sponsor": f.get("sponsor", ""),
-            "sponsored_amount": _cents(f.get("sponsored_amount", ""), "the sponsored amount"), "key_text": f.get("key_text", ""), "body": f.get("body", ""),
-            "key_image": f.get("key_image", ""), "key_wave": f.get("key_wave", ""), "cards": cards,
-            "defence": {"summary": f.get("d_summary", ""), "sources": f.get("d_sources", ""), "strength": f.get("d_strength", ""), "competitors": f.get("d_competitors", ""),
-                        "contrast": f.get("d_contrast", ""), "impact": f.get("d_impact", ""), **{dst: f.getlist(src) for src, dst in THEORY_FIELDS}},
-            "conclusion": {"propositions": _lines(f.get("propositions", "")), "argument_types": f.getlist("argument_types"), "validity": f.get("validity", ""),
-                           "form": f.get("form", "Full report"), "evidence": _lines(f.get("evidence", "")), "support": f.getlist("support"),
-                           "formal_premises": _lines(f.get("formal_premises", "")), "formal_conclusion": f.get("formal_conclusion", "")},
-            "requests": {"payout": _cents(f.get("payout", ""), "the payout"), "poll_question": f.get("poll_question", ""),
-                         "poll_options": _lines(f.get("poll_options", "")), "focus_group": _lines(f.get("focus_group", ""))}}
+def _items(text: str) -> list:
+    return [p.strip() for l in (text or "").replace("\r", "").split("\n") for p in l.split(",") if p.strip()]
+
+
+def _multi(f, name: str) -> list:
+    """Ticked options plus anything typed into the 'add new' box (separated by commas or new lines)."""
+    return [*f.getlist(name), *_items(f.get(name + "_new", ""))]
+
+
+def _single(f, name: str) -> str:
+    return (f.get(name + "_new", "").strip() or f.get(name, "")).strip()
+
+
+def _count(f, name: str, cap: int) -> int:
+    v = f.get(name, "0")
+    return min(int(v), cap) if v.isdigit() else 0
+
+
+def parse_tab(tab: str, f) -> dict:
+    """Turns one tab's form into the part of the report that tab owns. The core tier validates it again."""
+    if tab == "basics":
+        return {"title": f.get("title", ""), "section": f.get("section", ""), "location": f.get("location", ""), "sponsor": f.get("sponsor", ""), "sponsored_amount": _cents(f.get("sponsored_amount", ""), "the sponsored amount"),
+                "key_text": f.get("key_text", ""), "key_image": f.get("key_image", ""), "key_wave": f.get("key_wave", "")}
+    if tab == "first":
+        srcs = [{"id": f.get(f"s{i}_id", ""), **{k: f.get(f"s{i}_{k}", "") for k in ("kind", "privacy", "title", "author", "year", "container", "detail", "url", "accessed", "note", "strength")}}
+                for i in range(_count(f, "sn", 40))]
+        cards = [{**{k: f.get(f"c{i}_{k}", "") for k in ("title", "category", "url", "evidence", "summary")}, "findings": _lines(f.get(f"c{i}_findings", "")), "refs": f.getlist(f"c{i}_refs")}
+                 for i in range(_count(f, "cn", 30))]
+        return {"sources": srcs, "cards": cards, "first": {k: f.get("f_" + k, "") for k in ("summary", "finding", "validity", "strength")}}
+    if tab == "second":
+        return {"second": {"competitors": _multi(f, "competitors"), "compare": _multi(f, "compare"), "contrast": _multi(f, "contrast"), "notes": f.get("notes", "")}, "body": f.get("body", "")}
+    if tab == "third":
+        return {"third": {**{k: _multi(f, k) for k in ("impact", "media_theory", "crisis_theory", "crim_theory")}, "summary": f.get("summary", "")}}
+    if tab == "conclusion":
+        return {"conclusion": {"map_mode": f.get("map_mode", "weight"), "map_words": _items(f.get("map_words", "")), "propositions": _lines(f.get("propositions", "")),
+                               "argument_types": f.getlist("argument_types"), "arg_forms": _multi(f, "arg_forms"), "reasoning": _single(f, "reasoning"), "fuzzy_system": f.get("fuzzy_system", ""),
+                               "degrees": _lines(f.get("degrees", "")), "validity": _single(f, "validity"), "formal_premises": _lines(f.get("formal_premises", "")),
+                               "formal_conclusion": f.get("formal_conclusion", ""), "scope": f.get("scope", "Full report"), "evidence": _lines(f.get("evidence", "")),
+                               "support": f.getlist("support"), "media_urls": [{"kind": f.get(f"m{i}_kind", ""), "url": f.get(f"m{i}_url", ""), "caption": f.get(f"m{i}_caption", "")}
+                                                                              for i in range(_count(f, "mn", 12))]}}
+    return {"requests": {"payout": _cents(f.get("payout", ""), "the payout"), "poll_question": f.get("poll_question", ""), "poll_options": _lines(f.get("poll_options", "")),
+                         "focus_group": _lines(f.get("focus_group", ""))}}
 
 
 def add_reports(bp, signed_in, core, secure: bool):
@@ -85,15 +112,32 @@ def add_reports(bp, signed_in, core, secure: bool):
             raise e
         return str(e)
 
+    add_newsroom(bp, signed_in, api, flash, failed)
+
     # ---------------- the Reporter tab ----------------
     @bp.get("/reports")
     @signed_in
     def reports_home():
-        items = api("GET", "/v1/staff/reports")["items"]
-        tab = request.args.get("tab", "develop")
-        groups = {"develop": [i for i in items if i["state"] in ("draft", "changes")], "decision": [i for i in items if i["state"] in ("submitted", "publishing")],
-                  "archive": [i for i in items if i["state"] in ("reviewed", "rejected")]}
-        return render_template("staff/reports.html", tab=tab if tab in groups else "develop", groups=groups, record=api("GET", "/v1/staff/record"))
+        items = sorted(api("GET", "/v1/staff/reports")["items"], key=lambda i: (i.get("priority") or 2, i["updated"]))
+        for i in items:
+            i["stage"] = i.get("stage") or "first"
+        groups = {"create": [], "first": [i for i in items if i["state"] in ("draft", "changes") and i["stage"] == "first"],
+                  "second": [i for i in items if i["state"] in ("draft", "changes") and i["stage"] == "second"],
+                  "third": [i for i in items if i["state"] in ("draft", "changes") and i["stage"] == "third"],
+                  "conclusion": [i for i in items if i["state"] in ("draft", "changes") and i["stage"] in ("conclusion", "submission")],
+                  "decision": [i for i in items if i["state"] in ("submitted", "publishing")], "history": items}
+        tab = request.args.get("tab", "create")
+        tab = {"develop": "create", "archive": "history"}.get(tab, tab)
+        return render_template("staff/reports.html", tab=tab if tab in groups else "create", groups=groups, archive=[i for i in items if i["state"] == "reviewed"], record=api("GET", "/v1/staff/record"))
+
+    @bp.post("/reports/<rid>/priority")
+    @signed_in
+    def report_priority(rid):
+        try:
+            msg = api("PUT", f"/v1/staff/reports/{rid}/priority", {"level": int(request.form.get("level", "0") or 0)})["message"]
+            return flash("/staff/reports?tab=history", f"Priority set to {msg.lower()}.")
+        except Rejected as e:
+            return flash("/staff/reports?tab=history", failed(e), True)
 
     @bp.post("/reports/new")
     @signed_in
@@ -104,51 +148,93 @@ def add_reports(bp, signed_in, core, secure: bool):
         except Rejected as e:
             return flash("/staff/reports", failed(e), True)
 
-    def workbench(rid, error=None, posted=None, status=200):
+    def tab_page(rid, tab, error=None, posted=None, status=200):
         v = api("GET", f"/v1/staff/reports/{rid}")
-        if posted is not None:
-            v["work"] = posted
-        return render_template("staff/report_work.html", v=v, error=error, tab="work"), status
+        if tab != "basics" and v["stages"].get(tab) == "locked":
+            return flash(f"/staff/reports/{rid}/" + next(k for k in TABS if v["stages"][k] == "current"),
+                         "Finish and commit the earlier pass first: each pass opens when the one before it is committed.", True), 302
+        if posted:
+            v["work"] = {**v["work"], **posted}
+        ctx = {"v": v, "error": error, "tab": tab, "tab_label": TAB_LABEL, "next_tab": NEXT.get(tab)}
+        if tab == "conclusion":
+            q = {"mode": request.args.get("mode", ""), "words": request.args.get("words", "")} if request.args.get("mode") else None
+            ctx["m"] = api("GET", f"/v1/staff/reports/{rid}/map", params=q)
+        if tab == "submission":
+            ctx["p"] = api("GET", f"/v1/staff/reports/{rid}/preview")
+        return render_template(f"staff/report_{tab}.html", **ctx), status
 
     @bp.get("/reports/<rid>")
     @signed_in
-    def report_work(rid):
-        return workbench(rid)[0]
+    def report_basics(rid):
+        return tab_page(rid, "basics")[0]
 
-    @bp.post("/reports/<rid>")
+    @bp.get("/reports/<rid>/<any(first,second,third,conclusion,submission):tab>")
     @signed_in
-    def report_work_post(rid):
+    def report_tab(rid, tab):
+        out = tab_page(rid, tab)
+        return out[0]
+
+    def handle(rid, tab):
         f, act = request.form, request.form.get("action", "save")
+        posted = None
         try:
-            doc = parse_doc(f)
-            if act.startswith("delcard-") and act[8:].isdigit() and int(act[8:]) < len(doc["cards"]):
-                del doc["cards"][int(act[8:])]
-            if act == "addcard":
-                doc["cards"].append({"title": "", "category": "", "url": "", "evidence": "", "summary": "", "textbooks": [], "field": [], "corporate": [], "industry": [], "findings": []})
-            api("PUT", f"/v1/staff/reports/{rid}/work", {"doc": doc})
+            data = parse_tab("basics" if tab == "basics" else tab, f)
+            posted = data
+            if tab == "first":
+                if act.startswith("delsource-") and act[10:].isdigit() and int(act[10:]) < len(data["sources"]):
+                    del data["sources"][int(act[10:])]
+                if act == "addsource":
+                    data["sources"].append({"id": secrets.token_hex(4), "kind": "book", "privacy": "public", "title": "", "author": "", "year": "", "container": "", "detail": "", "url": "", "accessed": "", "note": "", "strength": ""})
+                if act.startswith("delcard-") and act[8:].isdigit() and int(act[8:]) < len(data["cards"]):
+                    del data["cards"][int(act[8:])]
+                if act == "addcard":
+                    data["cards"].append({"title": "", "category": "", "url": "", "evidence": "", "summary": "", "findings": [], "refs": []})
+            if tab == "conclusion":
+                c = data["conclusion"]
+                if act.startswith("delmedia-") and act[9:].isdigit() and int(act[9:]) < len(c["media_urls"]):
+                    del c["media_urls"][int(act[9:])]
+                if act == "addmedia":
+                    c["media_urls"].append({"kind": "image", "url": "", "caption": ""})
+                if act == "template":
+                    t = api("GET", "/v1/staff/reasoning/template", params={"form": f.get("template_form", "")})
+                    if t["premises"] is None:
+                        raise Rejected("that argument form is not written with propositions (induction, pigeonhole and so on): describe it in the proposition list", 400)
+                    c["formal_premises"], c["formal_conclusion"] = t["premises"], t["conclusion"]
+                    c["arg_forms"] = [*c["arg_forms"], f.get("template_form", "")]
+            api("PUT", f"/v1/staff/reports/{rid}/stage/{tab}", {"data": data})
         except Rejected as e:
-            return workbench(rid, error=failed(e), posted=locals().get("doc"), status=400)
+            return tab_page(rid, tab, error=failed(e), posted=posted, status=400)
         try:
-            for field, role in MEDIA_FIELDS:                                     # files travel in the same form, so no text is lost
+            for field, role in (("key_image_file", "key_image"), ("key_wave_file", "key_wave"), ("support_file", "support")):
                 up = request.files.get(field)
                 if up and up.filename:
                     api("POST", f"/v1/staff/reports/{rid}/media", {"role": role, "name": up.filename, "data": base64.b64encode(up.read(800_001)).decode()})
-            msg = {"save": "Working copy saved."}.get(act, "Working copy saved.")
-            if act in ("commit", "commit_push", "submit"):
-                if act != "submit":
-                    msg = api("POST", f"/v1/staff/reports/{rid}/git", {"op": "commit", "message": f.get("message", "")})["message"]
-                    if act == "commit_push":
-                        msg += " " + api("POST", f"/v1/staff/reports/{rid}/git", {"op": "push"})["message"]
-                else:
-                    msg = api("POST", f"/v1/staff/reports/{rid}/submit")["message"]
-                    return flash("/staff/reports?tab=decision", msg)
+            here = f"/staff/reports/{rid}" + ("" if tab == "basics" else f"/{tab}")
+            if act == "advance":
+                msg = api("POST", f"/v1/staff/reports/{rid}/advance", {"stage": tab, "message": f.get("message", "")})["message"]
+                return flash(f"/staff/reports/{rid}/{NEXT[tab]}", msg)
+            if act == "submit":
+                if not f.get("confirm"):
+                    raise Rejected("tick the box to confirm that you have read the final review", 400)
+                return flash("/staff/reports?tab=decision", api("POST", f"/v1/staff/reports/{rid}/submit")["message"])
             if act == "preview":
                 return redirect(f"/staff/reports/{rid}/preview")
-            if act == "investigate":
-                return redirect(f"/staff/reports/{rid}/investigate")
-            return flash(f"/staff/reports/{rid}#" + ("cards" if act in ("addcard",) or act.startswith("delcard-") else "top"), msg)
+            if act == "template":
+                return flash(here + "#argument", "Argument template inserted. Edit the variables to match your propositions.")
+            return flash(here + "#" + ("sources" if act.endswith("source") or act.startswith("delsource") else "cards" if "card" in act else "media" if "media" in act else "top"),
+                         "Saved. Commit this pass when you are satisfied to move to the next one." if tab in NEXT else "Saved.")
         except Rejected as e:
-            return flash(f"/staff/reports/{rid}", failed(e), True)
+            return flash(here, failed(e), True)
+
+    @bp.post("/reports/<rid>")
+    @signed_in
+    def report_basics_post(rid):
+        return handle(rid, "basics")
+
+    @bp.post("/reports/<rid>/<any(first,second,third,conclusion,submission):tab>")
+    @signed_in
+    def report_tab_post(rid, tab):
+        return handle(rid, tab)
 
     @bp.post("/reports/<rid>/git")
     @signed_in
@@ -198,7 +284,7 @@ def add_reports(bp, signed_in, core, secure: bool):
         f = request.form
         try:
             n = api("POST", f"/v1/staff/reports/{rid}/card", {"card": {k: f.get(k, "") for k in ("title", "category", "url", "evidence")}})["cards"]
-            return flash(f"/staff/reports/{rid}#cards", f"Added as evidence card {n}. Fill in its sources and findings, then commit.")
+            return flash(f"/staff/reports/{rid}/first#cards", f"Added as evidence card {n}. Fill in its sources and findings, then commit.")
         except Rejected as e:
             return flash(f"/staff/reports/{rid}/investigate", failed(e), True)
 
@@ -211,7 +297,12 @@ def add_reports(bp, signed_in, core, secure: bool):
     @bp.get("/decision")
     @signed_in
     def decision_home():
-        return render_template("staff/decision.html", items=api("GET", "/v1/staff/decision")["items"])
+        return render_template("staff/decision.html", items=api("GET", "/v1/staff/decision")["items"], decided=api("GET", "/v1/staff/reports", params={"scope": "decided"})["items"])
+
+    @bp.get("/decision/<rid>/readers")
+    @signed_in
+    def decision_readers(rid):
+        return render_template("staff/decision_readers.html", p=api("GET", f"/v1/staff/decision/{rid}/readers"))
 
     @bp.get("/decision/<rid>")
     @signed_in
@@ -230,7 +321,10 @@ def add_reports(bp, signed_in, core, secure: bool):
                 api("POST", f"/v1/staff/decision/{rid}/outreach", {"action": "update", "id": oid, "status": f.get("st-" + oid, ""), "note": f.get("nt-" + oid, ""), "remove": bool(f.get("rm-" + oid))})
             if f.get("o_name", "").strip() or f.get("o_purpose", "").strip():
                 api("POST", f"/v1/staff/decision/{rid}/outreach", {"action": "add", "channel": f.get("o_channel"), "name": f.get("o_name"), "contact": f.get("o_contact"), "purpose": f.get("o_purpose")})
-            review = {"card_verdicts": {k[2:]: f[k] for k in f if k.startswith("v-") and f[k]}, "legal": {k[3:]: f[k] for k in f if k.startswith("lg-") and f[k]},
+            srcs = {k[3:]: {"privacy": f.get(k, ""), "text": f.get("rt-" + k[3:], ""), "drop": bool(f.get("rd-" + k[3:]))} for k in f if k.startswith("rp-")}
+            by = {"reporters": f.getlist("by_rep"), "extra": f.get("by_extra", ""), "desk": f.get("by_desk_new", "").strip() or f.get("by_desk", "")}
+            review = {"dewey": f.get("dewey", ""), "stream": f.get("stream", "auto"), "risk": f.get("risk", ""), "risk_reason": f.get("risk_reason", ""), "sources": srcs, "byline": by,
+                      "card_verdicts": {k[2:]: f[k] for k in f if k.startswith("v-") and f[k]}, "legal": {k[3:]: f[k] for k in f if k.startswith("lg-") and f[k]},
                       "sources_ok": bool(f.get("sources_ok")), "theory_ok": bool(f.get("theory_ok")), **{k: f.get(k, "") for k in ("label", "rating", "legal_notes", "theory_notes", "mass_notes", "notes")}}
             api("POST", f"/v1/staff/decision/{rid}/review", review)
             if act == "focus":

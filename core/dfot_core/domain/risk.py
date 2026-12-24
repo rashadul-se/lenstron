@@ -50,22 +50,26 @@ class RiskScorer:
 
     def evidence_gap(self, doc: dict, desk: dict | None) -> tuple:
         cards = doc.get("cards", [])
-        good = [c for c in cards if c["evidence"] and (c["url"] or c["category"])]
-        verdicts = (desk or {}).get("card_verdicts", {})
+        good = [(i, c) for i, c in enumerate(cards) if c["evidence"] and (c["url"] or c["category"] or c.get("refs"))]
         if not good:
             return 100, "no usable evidence cards"
-        gap = 60.0 * (1 - min(len(good), 4) / 4)
-        kinds = {c["category"] for c in good if c["category"]} | {k for c in good for k in ("textbooks", "field", "corporate", "industry") if c[k]}
+        by_id = {s["id"]: s for s in doc.get("sources", [])}
+        gap = 50.0 * (1 - min(len(good), 4) / 4)
+        kinds = {c["category"] for _, c in good if c["category"]} | {by_id[r]["kind"] for _, c in good for r in c.get("refs", []) if r in by_id}
         gap += 15 * (1 - min(len(kinds), 4) / 4)
+        strengths = [s["strength"] for s in by_id.values() if s["strength"]]
+        gap += 10 * (1 - (sum(strengths) / len(strengths)) / 5) if strengths else 10
         if desk is None:
             note = "editor checks not started"; gap += 25
         else:
-            checked = [verdicts.get(str(i)) for i in range(len(cards))]
-            ver = sum(v == "verified" for v in checked); part = sum(v == "partly" for v in checked)
-            bad = sum(v in ("disputed", "unverified") or v is None for v, c in zip(checked, cards, strict=True) if c in good)
-            gap += 25 * (1 - (ver + 0.5 * part) / max(len(good), 1)) + 10 * min(bad, 3) / 3
-            note = f"{ver} cards verified, {part} partly, {bad} unverified or disputed"
-        return _clip(gap), f"{len(good)} usable cards, {len(kinds)} kinds of source; {note}"
+            verdicts = desk.get("card_verdicts", {})
+            ver = sum(verdicts.get(str(i)) == "verified" for i, _ in good)
+            part = sum(verdicts.get(str(i)) == "partly" for i, _ in good)
+            bad = sum(verdicts.get(str(i)) in (None, "unverified", "disputed") for i, _ in good)
+            gap += 25 * (1 - (ver + 0.5 * part) / len(good))
+            note = f"{ver} cards verified, {part} partly, {bad} unverified, disputed or unchecked"
+        avg = f", sources rated {sum(strengths) / len(strengths):.1f} of 5 on average" if strengths else ""
+        return _clip(gap), f"{len(good)} usable cards, {len(kinds)} kinds of source{avg}; {note}"
 
     def legal(self, text: str, doc: dict, desk: dict | None) -> tuple:
         words = re.findall(r"[a-z]+", text.lower())

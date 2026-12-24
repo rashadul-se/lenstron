@@ -11,7 +11,9 @@ class PolicyError(Exception):
 
 
 class Policy:
-    __SECTIONS = ("National", "World", "Business", "Sports", "Tech", "Culture", "Opinion")
+    GLOBE = "Hitchcock and Frankenstein's Globe"
+    LEGACY_SECTIONS = {"National": GLOBE}                      # the old name keeps working for old links, payloads and scripts
+    __SECTIONS = (GLOBE, "World", "Business", "Sports", "Tech", "Culture", "Opinion")
     __PERMISSIONS = {
         "reader": frozenset(),
         "reporter": frozenset({"submit", "report"}),
@@ -24,6 +26,10 @@ class Policy:
     @property
     def sections(self) -> tuple:
         return self.__SECTIONS
+
+    def section_name(self, name) -> str:
+        """The current name of a section (maps the legacy 'National' to the new menu name)."""
+        return self.LEGACY_SECTIONS.get(name, name)
 
     @property
     def roles(self) -> tuple:
@@ -63,6 +69,7 @@ class Policy:
             raise PolicyError("the headline must be 5 to 160 characters")
         if not 80 <= len(body) <= 50_000:
             raise PolicyError("the story must be 80 to 50,000 characters")
+        s = {**s, "section": self.section_name(s.get("section"))}
         if s.get("section") not in self.__SECTIONS:
             raise PolicyError("unknown section")
         if s.get("section") == "Opinion" and not str(s.get("author", "")).strip():

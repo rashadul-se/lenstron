@@ -36,7 +36,7 @@ DDC_RULES = (   # (class, label, keywords) - specific classes first; words of 5+
     ("070", "Journalism and news media", ("journalist", "press freedom", "newspaper", "media house")),
     ("954.92", "Bangladesh: history and geography", ("liberation war", "language movement", "independence day", "1971")),
 )
-DDC_BY_SECTION = {"National": ("320", "Political science"), "World": ("327", "International relations"), "Business": ("330", "Economics"),
+DDC_BY_SECTION = {"National": ("320", "Political science"), "Hitchcock and Frankenstein's Globe": ("320", "Political science"), "World": ("327", "International relations"), "Business": ("330", "Economics"),
                   "Sports": ("796", "Sports and recreation"), "Tech": ("004", "Computer science"), "Culture": ("700", "Arts"),
                   "Opinion": ("070.4", "Journalism")}
 

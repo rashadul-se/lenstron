@@ -1,0 +1,10 @@
+{% if prov %}<section class="panel provenance"><h2>About this report</h2>
+<dl class="facts"><dt>Label</dt><dd>{{ prov.label }}{% if prov.sponsor %}, sponsored by {{ prov.sponsor }}{% endif %}</dd>
+<dt>Reporters</dt><dd>{{ prov.reporters|join(', ') }}</dd><dt>Desk</dt><dd>{{ prov.desk }}</dd>
+<dt>Risk score</dt><dd><meter min="0" max="100" low="34" high="60" optimum="0" value="{{ prov.risk.score }}"></meter> {{ prov.risk.score }} / 100 ({{ prov.risk.band|lower }}){% if prov.risk.adjusted %}<br><span class="meta">Adjusted by the editors from {{ prov.risk.auto }}: {{ prov.risk.reason }}</span>{% endif %}</dd>
+<dt>Checked by</dt><dd>{{ prov.passes|join(', ') or 'editors' }}, then the editors' review</dd>
+{% if prov.reasoning %}<dt>Argument</dt><dd>{{ prov.reasoning }}{% if prov.validity %} · {{ prov.validity }}{% endif %}</dd>{% endif %}</dl>
+{% if prov.parts %}<details><summary>What makes up the risk score</summary><dl class="facts">{% for p in prov.parts %}<dt>{{ p.name }}</dt><dd>{{ p.value }}</dd>{% endfor %}</dl><p class="meta">Stress of the words and mass sentiment are measured from the text; evidence and legal parts reflect the editors' checks. The score rates wording and checks, not whether claims are true.</p></details>{% endif %}
+{% if prov.forms or prov.theories or prov.impact %}<details><summary>How the report was reasoned</summary><p class="meta">{% if prov.forms %}Argument forms: {{ prov.forms|join(', ') }}. {% endif %}{% if prov.impact %}Impact: {{ prov.impact|join(', ') }}. {% endif %}{% if prov.theories %}Theories applied: {{ prov.theories|join(', ') }}.{% endif %}</p></details>{% endif %}
+{% if prov.references or prov.confidential %}<h3 id="references">References</h3><ul class="refs">{% for r in prov.references %}<li>{{ r|md_inline }}</li>{% endfor %}</ul>
+{% if prov.confidential %}<p class="meta">{{ prov.confidential }} further source{{ 's' if prov.confidential != 1 }} {{ 'were' if prov.confidential != 1 else 'was' }} confirmed by the editors and kept confidential.</p>{% endif %}{% endif %}</section>{% endif %}

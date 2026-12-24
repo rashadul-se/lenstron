@@ -3,6 +3,6 @@
 {% if data.latest %}
 <section class="lead">{{ card(data.latest[0]) }}</section>
 <h2 class="rule">Latest</h2><div class="grid">{% for i in data.latest[1:] %}{{ card(i) }}{% endfor %}</div>
-{% for name, items in data.sections.items() %}<h2 class="rule"><a href="/section/{{ name }}">{{ name }}</a></h2><div class="grid">{% for i in items %}{{ card(i) }}{% endfor %}</div>{% endfor %}
+{% for name, items in data.sections.items() %}<h2 class="rule"><a href="/section/{{ name|urlencode }}">{{ name }}</a></h2><div class="grid">{% for i in items %}{{ card(i) }}{% endfor %}</div>{% endfor %}
 {% else %}<p>No stories have been published yet.</p>{% endif %}
 {% endblock %}

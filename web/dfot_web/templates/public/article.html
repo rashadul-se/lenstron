@@ -1,16 +1,17 @@
 {% extends "public/base.html" %}{% from "public/macros.html" import bar %}
-{% set an = a.analytics %}
+{% set an = a.analytics %}{% set prov = x.provenance if x else none %}
 {% block title %}{{ a.headline }}{% endblock %}
 {% block content %}
 <article class="story" lang="{{ a.lang }}">
-<p class="kicker"><a href="/section/{{ a.section }}">{{ a.section }}</a></p>
+<p class="kicker"><a href="/section/{{ a.section|urlencode }}">{{ a.section }}</a></p>
 <h1>{{ a.headline }}</h1>
 <p class="meta">{{ a.author or 'Staff' }}{% if a.location %} · {{ a.location }}{% endif %} · Published {{ a.published|when }}{% if a.recorded %} · Recorded {{ a.recorded|when }}{% endif %} ({{ newsroom_tz }}) · {{ an.reading_minutes }} min read · {{ an.words }} words</p>
 {% if an.summary %}<section class="box"><h2>Summary</h2><p>{{ an.summary }}</p></section>{% endif %}
 {% if an.takeaways %}<section class="box"><h2>Key takeaways</h2><ul>{% for t in an.takeaways %}<li>{{ t }}</li>{% endfor %}</ul></section>{% endif %}
 <div class="body">{% for p in a.paragraphs %}<p>{{ p }}</p>{% endfor %}</div>
 {% include "public/extras.html" %}
-{% if a.source %}<p class="meta">Source: {{ a.source }}</p>{% endif %}
+{% if a.source and not prov %}<p class="meta">Source: {{ a.source }}</p>{% endif %}
+{% include "public/_provenance.html" %}
 
 <section class="panel"><h2>Report analytics</h2>
 <dl class="facts"><dt>Words</dt><dd>{{ an.words }}</dd><dt>Reading time</dt><dd>{{ an.reading_minutes }} min</dd><dt>Keywords found</dt><dd>{{ an.keywords|length }}</dd></dl>
@@ -32,7 +33,9 @@
 {% else %}<div class="line">{% for k, label in [('far_left','Far left'),('left','Left'),('centre','Centre'),('right','Right'),('far_right','Far right')] %}<span{% if verdict == k %} class="on" aria-current="true"{% endif %}>{{ label }}</span>{% endfor %}</div>
 <p class="meta">{% if verdict == 'auto' %}No estimate for this story.{% elif verdict == 'none' %}Editor's conclusion: no political leaning.{% else %}Editor's conclusion.{% endif %}</p>{% endif %}
 {% if an.stream %}<p>Loaded language: <strong>{{ an.stream.loaded.label }}</strong></p>{% endif %}{% endif %}
-{% if an.dewey %}<h3>Dewey Decimal</h3><p><strong class="ddc">{{ an.dewey.code }}</strong> {{ an.dewey.label }} <span class="meta">(automatic suggestion)</span></p>{% endif %}
+{% if prov and prov.dewey %}<h3>Dewey Decimal</h3><p><strong class="ddc">{{ prov.dewey.code }}</strong> {{ prov.dewey.label }} <span class="meta">(set by the editors)</span></p>
+{% elif an.dewey %}<h3>Dewey Decimal</h3><p><strong class="ddc">{{ an.dewey.code }}</strong> {{ an.dewey.label }} <span class="meta">(automatic suggestion)</span></p>{% endif %}
 </section>
+{% include "public/_disclaimer.html" %}
 </article>
 {% endblock %}

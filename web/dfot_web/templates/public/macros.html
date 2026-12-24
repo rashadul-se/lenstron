@@ -1,5 +1,5 @@
 {% macro card(i) %}
-<article class="card"><p class="kicker"><a href="/section/{{ i.section }}">{{ i.section }}</a></p>
+<article class="card"><p class="kicker"><a href="/section/{{ i.section|urlencode }}">{{ i.section }}</a></p>
 <h3><a href="/a/{{ i.slug }}">{{ i.title }}</a></h3>{% if i.summary %}<p>{{ i.summary }}</p>{% endif %}
 <p class="meta">{{ i.author or 'Staff' }} · {{ i.published_at|when }} · {{ i.words }} words</p></article>
 {% endmacro %}

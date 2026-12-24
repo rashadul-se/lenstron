@@ -8,8 +8,10 @@ import re
 import secrets
 from datetime import datetime, timezone
 
-from .domain import gitlike, logic, reportdoc
+from .domain import citations, gitlike, reasoning, reportdoc, stages
 from .domain.policy import Policy, PolicyError
+from .domain.risk import RiskScorer
+from .mapping import storymap
 
 RID = re.compile(r"^r-[0-9a-f]{10}$")
 HASH = re.compile(r"^[0-9a-f]{40}$")
@@ -63,13 +65,18 @@ class ReportGateway:
         return self.call("GET", f"/v1/reports/{rid}/commits")["items"]
 
     def commit(self, rid, h):
-        return self.call("GET", f"/v1/reports/{rid}/commits/{h}", missing=True)
+        c = self.call("GET", f"/v1/reports/{rid}/commits/{h}", missing=True)
+        if c:
+            c["doc"] = reportdoc.upgrade(c["doc"])                # reports written before the staged investigation still open
+        return c
 
 
 class ReportService:
     def __init__(self, store, client, news, policy: Policy | None = None):
         self._store, self._news, self._policy = store, news, policy or Policy()
         self.gw = ReportGateway(client)
+        self._risk = RiskScorer()
+        self.on_submit = None                                     # the newsroom listens here: a submitted report becomes a request
 
     # ---------- access ----------
     def _need(self, actor, perm):
@@ -92,7 +99,11 @@ class ReportService:
         elif not owner and not (self._policy.can(actor["role"], "decide") and r["state"] != "draft"):
             raise PermissionError("you do not have permission to see this report")
         r["refs"] = r.get("refs", [])
+        r["work"] = reportdoc.upgrade(r["work"]) if r.get("work") else r["work"]
         return r
+
+    def _clean(self, raw: dict, rid: str) -> dict:
+        return reportdoc.clean(raw, self._policy.sections, self._media_ids(rid), self._policy.section_name)
 
     @staticmethod
     def refs(r: dict, kind: str) -> dict:
@@ -135,7 +146,7 @@ class ReportService:
             meta["forked_from"] = {"report": fork, "hash": arch["hash"], "title": src["head"].get("title", "")}
             media = [m for m in self.gw.call("GET", f"/v1/reports/{fork}/media")["items"]]
         self.gw.call("POST", "/v1/reports", {"id": rid, "owner": actor["uid"], "state": "draft", "branch": "main", "meta": meta, "work": doc,
-                                             "head": {"title": title, "author": actor["name"], "section": doc["section"]}}, ok=(201,))
+                                             "head": {"title": title, "author": actor["name"], "section": doc["section"], "stage": "first", "priority": 2}}, ok=(201,))
         if media:
             remap = {}
             for m in media:
@@ -154,13 +165,16 @@ class ReportService:
         if scope == "desk":
             self._need(actor, "decide")
             params = {"states": "submitted"}
+        elif scope == "decided":
+            self._need(actor, "decide")
+            params = {"states": "reviewed,rejected"}
         else:
             params = {"owner": actor["uid"]}
             if scope == "archive":
                 params["states"] = "reviewed,rejected"
         items = self.gw.call("GET", "/v1/reports", params=params | {"limit": 100})["items"]
         return [{"id": i["id"], "title": (i["head"] or {}).get("title", ""), "author": (i["head"] or {}).get("author", ""), "state": i["state"], "branch": i["branch"],
-                 "updated": i["updated"], "impression": i["impression"], "owner": i["owner"], "section": (i["head"] or {}).get("section", "")} for i in items]
+                 "updated": i["updated"], "impression": i["impression"], "owner": i["owner"], "section": (i["head"] or {}).get("section", ""), **{k: (i["head"] or {}).get(k) for k in ("stage", "sources", "cards", "risk", "priority", "last", "location")}} for i in items]
 
     def record(self, actor: dict, uid: int | None = None) -> dict:
         """A reporter's track record from reviewed reports: the impression scores that guide future reports."""
@@ -186,21 +200,64 @@ class ReportService:
             rh = remotes.get(name)
             info.append({"name": name, "hash": h, "current": name == r["branch"], "pushed": rh == h, "remote": rh,
                          "ahead": len([x for x in gitlike.ancestors(commits, h) if x not in set(gitlike.ancestors(commits, rh))]) if rh != h else 0})
-        premises = work["conclusion"]["formal_premises"]
+        res = reasoning.evaluate(work["conclusion"])
         return {"id": rid, "owner": r["owner"], "owner_name": r["meta"].get("owner_name", ""), "state": r["state"], "branch": r["branch"], "head": head,
                 "dirty": dirty, "unborn": head is None, "work": work, "head_doc": head_doc, "branches": info, "tags": self.refs(r, "tag"), "remotes": remotes,
                 "merging": merging, "commits": len(commits), "submissions": r["meta"].get("submissions", []), "forked_from": r["meta"].get("forked_from"),
                 "changes": gitlike.diff(head_doc, work) if head_doc is not None else [], "media": self.gw.call("GET", f"/v1/reports/{rid}/media")["items"],
-                "logic": logic.check(premises, work["conclusion"]["formal_conclusion"]) if premises or work["conclusion"]["formal_conclusion"] else {"status": "empty"},
-                "problems": reportdoc.problems_for_submission(work), "desk_notes": (r["meta"].get("desk") or {}).get("notes", "") if r["state"] == "changes" else "",
+                "reasoning": res, "reasoning_verdict": reasoning.verdict(res), "stages": stages.open_tabs(work), "gate": {k: stages.gate(work, k) for k in stages.ORDER},
+                "citations": citations.match(work, public=True), "problems": stages.submission_problems(work), "desk_notes": (r["meta"].get("desk") or {}).get("notes", "") if r["state"] == "changes" else "",
                 "impression": r["impression"], "archive": r["meta"].get("archive"), "payout_requested": bool(work["requests"]["payout"])}
 
     # ---------- working copy ----------
     def save_work(self, actor: dict, rid: str, raw: dict) -> dict:
         self.load(actor, rid, write=True)
-        doc = reportdoc.clean(raw, self._policy.sections, self._media_ids(rid))
+        doc = self._clean(raw, rid)
         self.gw.call("PATCH", f"/v1/reports/{rid}", {"work": doc})
         return doc
+
+    OWNED = {"basics": ("title", "section", "location", "sponsor", "sponsored_amount", "key_text", "key_image", "key_wave"), "first": ("sources", "cards", "first"),
+             "second": ("second", "body"), "third": ("third",), "conclusion": ("conclusion",), "submission": ("requests",)}
+
+    def save_stage(self, actor: dict, rid: str, stage: str, data: dict) -> dict:
+        """Saves only the part of the report that one tab owns, so tabs never overwrite each other's work."""
+        r = self.load(actor, rid, write=True)
+        if stage not in self.OWNED or not isinstance(data, dict):
+            raise PolicyError("unknown tab")
+        doc = self._clean({**r["work"], **{k: v for k, v in data.items() if k in self.OWNED[stage]}}, rid)
+        self.gw.call("PATCH", f"/v1/reports/{rid}", {"work": doc})
+        return doc
+
+    def advance(self, actor: dict, rid: str, stage: str, message: str = "") -> str:
+        """Commits the work of one pass with a commit line and opens the next pass. The earlier passes must be done and the pass must be complete."""
+        r = self.load(actor, rid, write=True)
+        if stage not in stages.ORDER:
+            raise PolicyError("unknown pass")
+        work, message = r["work"], str(message or "").strip()
+        if any(not work["progress"][k] for k in stages.ORDER[:stages.ORDER.index(stage)]):
+            raise PolicyError("finish the earlier passes first")
+        if not 3 <= len(message) <= 400:
+            raise PolicyError("write a commit line for this pass (3 to 400 characters)")
+        problems = stages.gate(work, stage)
+        if problems:
+            raise PolicyError("Not ready to move on. " + " ".join(problems))
+        work["progress"][stage] = True
+        if stage == "first" and not work["body"]:
+            work["body"] = work["first"]["finding"]               # the second pass starts by rewriting the first-pass finding
+        work = self._clean(work, rid)
+        self.gw.call("PATCH", f"/v1/reports/{rid}", {"work": work})
+        r["work"] = work
+        label = stages.LABEL[stage]
+        nxt = stages.ORDER[stages.ORDER.index(stage) + 1] if stage != stages.ORDER[-1] else "submission"
+        self._op_commit(actor, r, message=f"[{label}] {message}")
+        self._audit(actor, f"report.advance.{stage}", rid)
+        return f"{label} committed. Next: {stages.LABEL[nxt]}."
+
+    def story_map(self, actor: dict, rid: str, mode: str = "", words: list | None = None, top: int = 24) -> dict:
+        r = self.load(actor, rid)
+        c = r["work"]["conclusion"]
+        text = reportdoc.full_text(r["work"])
+        return storymap.build(text, mode or c["map_mode"], words if words is not None else c["map_words"], top)
 
     # ---------- git operations ----------
     def git(self, actor: dict, rid: str, op: str, **a) -> str:
@@ -225,8 +282,26 @@ class ReportService:
         self.gw.call("POST", f"/v1/reports/{r['id']}/commits", {"hash": h, "parent": parent, "parent2": parent2, "author": actor["uid"], "at": at, "message": message,
                      "doc": doc, "ref": {"kind": "branch", "name": r["branch"], "hash": h, "expect": [parent]}}, ok=(201,))
         r["refs"] = [x for x in r["refs"] if not (x["kind"] == "branch" and x["name"] == r["branch"])] + [{"kind": "branch", "name": r["branch"], "hash": h}]
-        self.gw.call("PATCH", f"/v1/reports/{r['id']}", {"work": doc, "head": {"title": doc["title"], "author": r["meta"].get("owner_name", ""), "section": doc["section"]}})
+        self.gw.call("PATCH", f"/v1/reports/{r['id']}", {"work": doc, "head": self._summary(r, doc, message, at)})
         return h
+
+    def _summary(self, r: dict, doc: dict, message: str = "", at: str = "") -> dict:
+        """The few facts the case lists show without opening the report: stage, counts, risk, priority and the last commit line."""
+        old = r.get("head") or {}
+        return {"title": doc["title"], "author": r["meta"].get("owner_name", ""), "section": doc["section"], "location": doc.get("location", ""), "stage": stages.current(doc),
+                "sources": len([x for x in doc["sources"] if x["title"]]), "cards": len(stages.usable_cards(doc)), "priority": old.get("priority", 2),
+                "risk": self._risk.score(doc, reportdoc.full_text(doc))["score"], "last": {"message": message or (old.get("last") or {}).get("message", ""), "at": at or (old.get("last") or {}).get("at", "")}}
+
+    def set_priority(self, actor: dict, rid: str, level) -> str:
+        """1 high, 2 normal, 3 low. The reporter sets it for their own cases; editors can for any submitted case."""
+        r = self.load(actor, rid)
+        if r["owner"] != actor["uid"] and not self._policy.can(actor["role"], "decide"):
+            raise PermissionError("you cannot change the priority of this report")
+        if level not in (1, 2, 3):
+            raise PolicyError("priority is 1 (high), 2 (normal) or 3 (low)")
+        self.gw.call("PATCH", f"/v1/reports/{rid}", {"head": {**(r["head"] or {}), "priority": level}})
+        self._audit(actor, "report.priority", rid)
+        return {1: "High", 2: "Normal", 3: "Low"}[level]
 
     def _op_commit(self, actor, r, message="") -> str:
         message = str(message or "").strip()
@@ -309,7 +384,7 @@ class ReportService:
             return f"Fast-forwarded {r['branch']} to {theirs[:8]}."
         base = gitlike.merge_base(commits, head, theirs)
         merged, conflicts = gitlike.merge3(self.gw.commit(r["id"], base)["doc"] if base else None, head_doc, theirs_doc)
-        merged = reportdoc.clean(merged, self._policy.sections, self._media_ids(r["id"]))
+        merged = self._clean(merged, r["id"])
         if not conflicts:
             h = self._make_commit(actor, r, merged, f"Merge branch '{source}' into {r['branch']}", head, theirs)
             return f"Merged {source} into {r['branch']} ({h[:8]})."
@@ -324,7 +399,7 @@ class ReportService:
         work = dict(r["work"])
         if side != "keep":
             work[field] = merging["conflicts"][field][side]
-            work = reportdoc.clean(work, self._policy.sections, self._media_ids(r["id"]))
+            work = self._clean(work, r["id"])
             self.gw.call("PATCH", f"/v1/reports/{r['id']}", {"work": work})
         merging["conflicts"].pop(field)
         self._meta(r, merging=merging)
@@ -451,9 +526,12 @@ class ReportService:
     def submit(self, actor: dict, rid: str) -> str:
         r = self.load(actor, rid, write=True)
         head, head_doc = self._head_doc(r)
+        if head is not None and r["work"] != head_doc and not r["meta"].get("merging") and {c["field"] for c in gitlike.diff(head_doc, r["work"])} <= {"requests"}:
+            self._op_commit(actor, r, message="Submission details: focused-group poll and payout request")      # the Submission tab's own fields are committed for you
+            head, head_doc = self._head_doc(r)
         if head is None or r["work"] != head_doc or r["meta"].get("merging"):
             raise PolicyError("commit all your changes before submitting")
-        problems = reportdoc.problems_for_submission(head_doc)
+        problems = stages.submission_problems(head_doc)
         if problems:
             raise PolicyError("Not ready to submit. " + " ".join(problems))
         self._op_push(actor, r, branch=r["branch"])
@@ -463,6 +541,8 @@ class ReportService:
         self._meta(r, submissions=subs, desk=desk, merging=None)
         self.gw.call("PATCH", f"/v1/reports/{rid}", {"state": "submitted", "expect_state": list(EDITABLE)})
         self._audit(actor, "report.submit", rid)
+        if self.on_submit:
+            self.on_submit(r, head_doc, subs[-1])
         return "Submitted to the Decision tab."
 
     def add_card(self, actor: dict, rid: str, card: dict) -> int:
@@ -472,6 +552,6 @@ class ReportService:
         cards = [c for c in work["cards"] if any(c[k] for k in ("title", "evidence", "url", "category", "summary"))]
         cards.append({**reportdoc.blank_card(), **{k: card.get(k, "") for k in ("title", "category", "url", "evidence", "summary")}})
         work["cards"] = cards
-        doc = reportdoc.clean(work, self._policy.sections, self._media_ids(rid))
+        doc = self._clean(work, rid)
         self.gw.call("PATCH", f"/v1/reports/{rid}", {"work": doc})
         return len(doc["cards"])

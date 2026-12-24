@@ -31,6 +31,12 @@ class NewsService:
         if not actor or not self._policy.can(actor.get("role", ""), permission):
             raise PermissionError("you do not have permission to do that")
 
+    def analyse_preview(self, headline: str, abstract: str, body: str, section: str) -> dict:
+        """The Dewey class, political stream and Morse summary a text would get when published, for the editors' review."""
+        art = Article(slug="preview", headline=headline, section=self._policy.section_name(section), body=body, author="", abstract=abstract, location="", recorded="",
+                      lang="en", source="", status="draft")
+        return self._analyse(art)
+
     def _analyse(self, art: Article) -> dict:
         base = self._text.analyze(art.headline, art.body)
         dewey = self._dewey.classify(art.headline, art.abstract or base["summary"], art.body, art.section)
@@ -105,6 +111,7 @@ class NewsService:
         return self._cache.get_or_set("home", build)
 
     def section(self, name: str, page: int = 1) -> dict | None:
+        name = self._policy.section_name(name)
         if name not in self._policy.sections:
             return None
         page = max(1, min(page, 500))
@@ -117,6 +124,7 @@ class NewsService:
             if not rec or rec["status"] != "published":
                 return None
             art = Article.from_xml(rec["xml"])
+            art.section = self._policy.section_name(art.section)
             vec = self._vec.embed_article(art.headline, art.abstract, art.body)
             similar = self._store.similar(Vectorizer.to_wire(vec), 5, slug)
             return {**art.to_public(), "similar": [s for s in similar if s["score"] > 0.05]}

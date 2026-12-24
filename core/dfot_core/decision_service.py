@@ -6,12 +6,13 @@ import os
 import re
 import secrets
 
-from .domain import logic, reportdoc
+from .domain import citations, reasoning, reportdoc, stages
 from .domain.policy import Policy, PolicyError
-from .domain.risk import RiskScorer
+from .domain.risk import BANDS, RiskScorer
 from .investigator import Investigator
 from .report_service import ReportService, now
 from dfot_common import markup
+from dfot_common import report_choices as rc
 
 LEGAL_ITEMS = (("defamation", "Defamation: allegations rest on documents and the people named were offered a right of reply"),
                ("privacy", "Privacy: personal data and private lives are protected"),
@@ -25,12 +26,16 @@ CHANNELS = {"email": "Email", "text": "Text message", "call": "Caller list", "le
 STATUSES = ("pending", "sent", "confirmed", "partly", "denied", "no_response")
 EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,200}\.[^@\s]{2,}$")
 PHONE = re.compile(r"^\+?[0-9 ()-]{6,24}$")
+DEWEY = re.compile(r"^\d{3}(\.\d{1,6})?$")
+STREAM_KEYS = tuple(k for k, _ in rc.STREAMS)
 
 
 class DecisionService:
     def __init__(self, reports: ReportService, news, policy: Policy | None = None, risk_max: int = 50, lean_lexicon: str = ""):
         self._r, self._news, self._policy, self._risk_max = reports, news, policy or Policy(), risk_max
         self._risk, self._inv = RiskScorer(), Investigator(news, lean_lexicon)
+        self.on_decision = None                                  # the newsroom listens here: changes asked, rejected, published
+        self.publish_gate = None                                 # the newsroom's clock: publishing waits for pick time
 
     # ---------- helpers ----------
     def _desk_report(self, actor, rid, need_submitted=True) -> dict:
@@ -47,7 +52,9 @@ class DecisionService:
         d = r["meta"].get("desk") or {}
         return {"outreach": d.get("outreach", []), "card_verdicts": d.get("card_verdicts", {}), "legal": d.get("legal", {}), "legal_notes": d.get("legal_notes", ""),
                 "label": d.get("label", ""), "theory_ok": bool(d.get("theory_ok")), "theory_notes": d.get("theory_notes", ""), "mass_notes": d.get("mass_notes", ""),
-                "sources_ok": bool(d.get("sources_ok")), "rating": int(d.get("rating") or 0), "notes": d.get("notes", ""), "reviewer": d.get("reviewer", "")}
+                "sources_ok": bool(d.get("sources_ok")), "rating": int(d.get("rating") or 0), "notes": d.get("notes", ""), "reviewer": d.get("reviewer", ""),
+                "meta": {"dewey": "", "stream": "auto", "risk": None, "risk_reason": "", **(d.get("meta") or {})}, "sources": d.get("sources") or {},
+                "byline": {"reporters": [], "extra": "", "desk": "", **(d.get("byline") or {})}}
 
     def _submitted(self, r) -> tuple:
         sub = (r["meta"].get("submissions") or [None])[-1]
@@ -57,7 +64,7 @@ class DecisionService:
 
     @staticmethod
     def _usable(doc) -> list:
-        return [(i, c) for i, c in enumerate(doc["cards"]) if c["evidence"] and (c["url"] or c["category"])]
+        return [(i, c) for i, c in enumerate(doc["cards"]) if c["evidence"] and (c["url"] or c["category"] or c["refs"])]
 
     def draft_message(self, doc: dict, o: dict) -> str:
         site = os.getenv("SITE_NAME", "Daily Flaws of Tomorrow")
@@ -94,10 +101,12 @@ class DecisionService:
             auto = self._inv.run(f"{doc['title']}. {markup.to_plain(doc['key_text'] or doc['body'])}"[:7900])
         except PolicyError:
             auto = None
-        premises, concl = doc["conclusion"]["formal_premises"], doc["conclusion"]["formal_conclusion"]
+        res = reasoning.evaluate(doc["conclusion"])
         pack = {"id": rid, "state": r["state"], "owner": r["owner"], "owner_name": r["meta"].get("owner_name", ""), "doc": doc, "submission": sub, "history": r["meta"].get("submissions", []),
                 "desk": desk, "risk": risk, "risk_max": self._risk_max, "integrity": integrity, "auto": auto, "record": self._r.record(actor, r["owner"]),
-                "logic": logic.check(premises, concl) if premises or concl else {"status": "empty"}, "archive": r["meta"].get("archive"),
+                "reasoning": res, "reasoning_verdict": reasoning.verdict(res), "archive": r["meta"].get("archive"),
+                "auto_meta": self._auto_meta(doc), "streams": rc.STREAMS, "dewey_classes": rc.DEWEY_CLASSES, "desks": rc.DESKS, "staff_names": self._staff_names(r),
+                "default_desk": f"{doc['section']} Desk", "refs": self._refs_edit(doc, desk), "matched": citations.match(doc, public=False),
                 "focus_group": doc["requests"]["focus_group"], "legal_items": LEGAL_ITEMS, "labels": LABELS, "channels": CHANNELS, "statuses": STATUSES, "verdicts": VERDICTS,
                 "usable": [i for i, _ in self._usable(doc)], "own": r["owner"] == actor["uid"], "can_override": actor["role"] == "admin",
                 "article_slug": (r["meta"].get("archive") or {}).get("slug")}
@@ -174,7 +183,8 @@ class DecisionService:
             rating = 0
         if not 0 <= rating <= 5:
             raise PolicyError("the rating is 1 to 5")
-        desk.update(card_verdicts=verdicts, legal=legal, label=label, rating=rating, sources_ok=bool(data.get("sources_ok")), theory_ok=bool(data.get("theory_ok")),
+        meta, sources, byline = self._meta_edits(r, doc, data)
+        desk.update(meta=meta, sources=sources, byline=byline, card_verdicts=verdicts, legal=legal, label=label, rating=rating, sources_ok=bool(data.get("sources_ok")), theory_ok=bool(data.get("theory_ok")),
                     legal_notes=str(data.get("legal_notes", ""))[:2000], theory_notes=str(data.get("theory_notes", ""))[:2000],
                     mass_notes=str(data.get("mass_notes", ""))[:2000], notes=str(data.get("notes", ""))[:2000], reviewer=actor["name"])
         self._r._meta(r, desk=desk)
@@ -216,11 +226,12 @@ class DecisionService:
         usable = self._usable(doc)
         v = desk["card_verdicts"]
         ver = sum(v.get(str(i)) == "verified" for i, _ in usable) + 0.5 * sum(v.get(str(i)) == "partly" for i, _ in usable)
-        kinds = {c["category"] for _, c in usable if c["category"]} | {k for _, c in usable for k in ("textbooks", "field", "corporate", "industry") if c[k]}
+        by_id = {x["id"]: x["kind"] for x in doc["sources"]}
+        kinds = {c["category"] for _, c in usable if c["category"]} | {by_id[r] for _, c in usable for r in c["refs"] if r in by_id}
         out = [o for o in desk["outreach"] if o["status"] != "pending"]
         confirmed = sum(o["status"] == "confirmed" for o in out) + 0.5 * sum(o["status"] == "partly" for o in out)
-        premises, concl = doc["conclusion"]["formal_premises"], doc["conclusion"]["formal_conclusion"]
-        arg = {"valid": 5.0, "invalid": 0.0}.get(logic.check(premises, concl)["status"] if premises or concl else "empty", 2.5)
+        res = reasoning.evaluate(doc["conclusion"])
+        arg = 5.0 if res.get("status") == "valid" or res.get("valid") is True else 0.0 if res.get("status") == "invalid" or res.get("valid") is False else 2.5
         parts = [("Evidence verified", 30 * ver / max(len(usable), 1)), ("Variety of sources", 15 * min(len(kinds), 4) / 4),
                  ("Sources answering outreach", 15 * (confirmed / len(out) if out else 0.5)), ("Editor rating", 20 * desk["rating"] / 5),
                  ("Low risk", 15 * (100 - risk["score"]) / 100), ("Argument form", arg)]
@@ -240,6 +251,8 @@ class DecisionService:
             self._r._meta(r, desk={**r["meta"].get("desk", {}), **desk})
             self._r.gw.call("PATCH", f"/v1/reports/{rid}", {"state": "changes", "expect_state": ["submitted"]})
             self._r._audit(actor, "decision.changes", rid)
+            if self.on_decision:
+                self.on_decision(rid, "changes", notes, None)
             return {"state": "changes"}
         text = reportdoc.full_text(doc)
         risk = self._risk.score(doc, text, desk)
@@ -250,9 +263,13 @@ class DecisionService:
             self._r._meta(r, desk={**r["meta"].get("desk", {}), **desk}, archive={"hash": sub["hash"], "at": now(), "impression": imp, "decision": "rejected", "by": actor["name"]})
             self._r.gw.call("PATCH", f"/v1/reports/{rid}", {"state": "rejected", "impression": imp["score"], "expect_state": ["submitted"]})
             self._r._audit(actor, "decision.reject", rid)
+            if self.on_decision:
+                self.on_decision(rid, "reject", notes, None)
             return {"state": "rejected", "impression": imp["score"]}
         if action != "publish":
             raise PolicyError("unknown decision")
+        if self.publish_gate:
+            self.publish_gate()
         integrity = self._r.verify(rid)
         blockers = self.blockers(actor, r, doc, desk, risk, integrity, override_reason)
         if blockers:
@@ -260,7 +277,7 @@ class DecisionService:
         overridden = risk["score"] > self._risk_max
         self._r.gw.call("PATCH", f"/v1/reports/{rid}", {"state": "publishing", "expect_state": ["submitted"]})
         try:
-            slug = self._publish(actor, r, doc, desk)
+            slug = self._publish(actor, r, doc, desk, risk)
         except Exception:
             self._r.gw.call("PATCH", f"/v1/reports/{rid}", {"state": "submitted"})
             raise
@@ -269,37 +286,148 @@ class DecisionService:
                       "by": actor["name"], "risk": risk["score"], "override": override_reason.strip()[:300] if overridden else ""})
         self._r.gw.call("PATCH", f"/v1/reports/{rid}", {"state": "reviewed", "impression": imp["score"]})
         self._r._audit(actor, "decision.publish.override" if overridden else "decision.publish", rid)
+        if self.on_decision:
+            self.on_decision(rid, "publish", "", slug)
         return {"state": "reviewed", "slug": slug, "impression": imp["score"]}
 
-    def _publish(self, actor, r, doc, desk) -> str:
-        """Builds the article from the reviewed report, attaches its pictures and poll, publishes it and files the payout claim."""
+    # ---------- the published-article details the editors can adjust ----------
+    def _auto_meta(self, doc) -> dict:
+        text = markup.to_plain(reportdoc.article_text(doc) or doc["key_text"])
+        a = self._news.analyse_preview(doc["title"], markup.to_plain(doc["key_text"])[:600], text, doc["section"])
+        st = a.get("stream") or {}
+        return {"dewey": a["dewey"], "stream": {"label": st.get("political"), "pct": st.get("pct"), "confidence": st.get("confidence")} if st else None,
+                "morse": {k: a["morse"][k] for k in ("sequence", "morse", "total")}}
+
+    def _staff_names(self, r) -> list:
+        try:
+            users = self._r._store.list_users(limit=100, offset=0)
+            users = users.get("items", users) if isinstance(users, dict) else users
+        except Exception:                                    # the list is a convenience: the owner and typed names always work
+            users = []
+        names = {u.get("name", "") for u in users if u.get("role") in ("reporter", "editor", "admin") and u.get("name")}
+        return sorted(names | ({r["meta"].get("owner_name", "")} - {""}))
+
+    def _refs_edit(self, doc, desk) -> list:
+        out = []
+        for s in doc["sources"]:
+            e = desk["sources"].get(s["id"], {})
+            out.append({"id": s["id"], "title": s["title"], "kind": s["kind"], "strength": s["strength"], "reporter_privacy": s["privacy"], "privacy": e.get("privacy", s["privacy"]),
+                        "auto": citations.reference({**s, "privacy": "public"}), "text": e.get("text", ""), "drop": bool(e.get("drop"))})
+        return out
+
+    def _meta_edits(self, r, doc, data) -> tuple:
+        meta = {"dewey": str(data.get("dewey", "")).strip(), "stream": data.get("stream") or "auto", "risk": None, "risk_reason": str(data.get("risk_reason", "")).strip()[:300]}
+        if meta["dewey"] and not DEWEY.match(meta["dewey"]):
+            raise PolicyError("a Dewey number looks like 363 or 363.34")
+        if meta["stream"] not in STREAM_KEYS:
+            raise PolicyError("unknown political stream")
+        if str(data.get("risk", "")).strip():
+            try:
+                meta["risk"] = int(data["risk"])
+            except (TypeError, ValueError):
+                raise PolicyError("the risk score is a whole number from 0 to 100") from None
+            if not 0 <= meta["risk"] <= 100 or len(meta["risk_reason"]) < 10:
+                raise PolicyError("a manual risk score is 0 to 100 and needs a reason of at least 10 characters; the reason is shown to readers")
+        ids = {s["id"] for s in doc["sources"]}
+        sources = {}
+        for sid, e in (data.get("sources") or {}).items():
+            if sid in ids and isinstance(e, dict):
+                if e.get("privacy") not in (None, "", *tuple(k for k, _ in rc.PRIVACY_MODES)):
+                    raise PolicyError("unknown privacy mode")
+                sources[sid] = {"privacy": e.get("privacy") or "", "text": str(e.get("text", "")).strip()[:400], "drop": bool(e.get("drop"))}
+        allowed = set(self._staff_names(r))
+        by = data.get("byline") or {}
+        reporters = [n for n in (by.get("reporters") or []) if n in allowed][:8]
+        extra = [n.strip()[:60] for n in re.split(r"[,\n]", str(by.get("extra", ""))) if n.strip()][:4]
+        desk_name = str(by.get("desk", "")).strip()[:60]
+        return meta, sources, {"reporters": reporters, "extra": ", ".join(extra), "desk": desk_name}
+
+    def _references(self, doc, desk) -> tuple:
+        """The public reference list as the editors left it, and how many private sources stay out of it."""
+        lines, hidden = [], 0
+        for s in doc["sources"]:
+            e = desk["sources"].get(s["id"], {})
+            if e.get("drop"):
+                continue
+            privacy = e.get("privacy") or s["privacy"]
+            if privacy == "private":
+                hidden += 1
+            elif privacy == "friendly":
+                lines.append(citations.reference({**s, "privacy": "friendly"}))
+            else:
+                lines.append(e.get("text") or citations.reference({**s, "privacy": "public"}))
+        return sorted({x for x in lines if x}, key=lambda x: re.sub(r"[^a-z0-9 ]", "", x.lower())), hidden
+
+    def _byline(self, r, doc, desk) -> tuple:
+        b = desk["byline"]
+        names = [*b["reporters"], *[n.strip() for n in b["extra"].split(",") if n.strip()]] or [r["meta"].get("owner_name", "")]
+        return list(dict.fromkeys(names)), b["desk"] or f"{doc['section']} Desk"
+
+    def compose(self, r, doc, desk, risk) -> tuple:
+        """The article fields and the provenance record exactly as publishing would write them (the editors preview this as readers)."""
         owner_name = r["meta"].get("owner_name", "")
-        verdicts = desk["card_verdicts"]
+        reporters, desk_name = self._byline(r, doc, desk)
+        verdicts, meta = desk["card_verdicts"], desk["meta"]
         lines = [f"Label: {desk['label']}."]
         if doc["sponsor"]:
             lines.append(f"Sponsored report: supported by {doc['sponsor']}.")
-        lines.append(markup.to_plain(doc["body"] or doc["key_text"]))
-        if doc["conclusion"]["propositions"]:
+        text = markup.to_plain(reportdoc.article_text(doc) or doc["key_text"])
+        lines.append(text)
+        if doc["conclusion"]["propositions"] and doc["conclusion"]["scope"] == "Full report":
             lines += ["Conclusions", *[f"\u2013 {p}" for p in doc["conclusion"]["propositions"]]]
         cited = [c for i, c in self._usable(doc) if verdicts.get(str(i)) in ("verified", "partly")]
         if cited:
             lines += ["Evidence checked by the editors", *[f"\u2013 {c['title'] or c['category']}: {c['evidence'][:200]}" + (f" ({c['url']})" if c["url"] else "") for c in cited]]
-        fields = {"headline": doc["title"], "section": doc["section"], "author": owner_name, "abstract": markup.to_plain(doc["key_text"])[:600],
-                  "location": "", "lang": "en", "source": f"report {r['id']}", "body": "\n\n".join(l for l in lines if l)}
+        for m in doc["conclusion"]["media_urls"]:
+            lines.append(f"\u2013 {dict(rc.MEDIA_URL_KINDS)[m['kind']]}: {m['caption'] or m['url']} ({m['url']})")
+        fields = {"headline": doc["title"], "section": doc["section"], "author": ", ".join(reporters)[:120], "abstract": markup.to_plain(doc["key_text"])[:600],
+                  "location": doc.get("location", ""), "lang": "en", "source": f"report {r['id']}", "body": "\n\n".join(x for x in lines if x)}
+        refs, hidden = self._references(doc, desk)
+        shown = meta["risk"] if meta["risk"] is not None else risk["score"]
+        dewey = None
+        if meta["dewey"]:
+            dewey = {"code": meta["dewey"], "label": dict(rc.DEWEY_CLASSES).get(meta["dewey"][0] + "00", "").split(" ", 1)[-1], "manual": True}
+        res = reasoning.evaluate(doc["conclusion"])
+        prov = {"label": desk["label"], "sponsor": doc["sponsor"], "reporters": reporters, "desk": desk_name, "scope": doc["conclusion"]["scope"],
+                "risk": {"score": shown, "band": next(b for limit, b in BANDS if shown < limit), "auto": risk["score"], "adjusted": meta["risk"] is not None, "reason": meta["risk_reason"]},
+                "parts": [{"name": p["name"], "value": p["value"]} for p in risk["parts"]], "dewey": dewey, "stream_set": meta["stream"] != "auto",
+                "references": refs, "confidential": hidden, "reasoning": reasoning.verdict(res), "validity": doc["conclusion"]["validity"], "forms": doc["conclusion"]["arg_forms"],
+                "theories": [*doc["third"]["media_theory"], *doc["third"]["crisis_theory"], *doc["third"]["crim_theory"]], "impact": doc["third"]["impact"],
+                "passes": [stages.LABEL[k] for k in stages.ORDER if doc["progress"][k]]}
+        return fields, prov, owner_name
+
+    def readers_preview(self, actor: dict, rid: str) -> dict:
+        """How the story would read once published: the paragraphs, byline and the 'About this report' record, before anything is made public."""
+        r = self._desk_report(actor, rid, need_submitted=False)
+        _, doc = self._submitted(r)
+        desk = self._desk(r)
+        risk = self._risk.score(doc, reportdoc.full_text(doc), desk)
+        fields, prov, _ = self.compose(r, doc, desk, risk)
+        return {"id": rid, "state": r["state"], "fields": fields, "paragraphs": [p for p in fields["body"].split("\n\n") if p], "prov": prov,
+                "images": [m for m in dict.fromkeys([doc["key_image"], *doc["conclusion"]["support"]]) if m][:6], "poll": {"question": doc["requests"]["poll_question"], "options": doc["requests"]["poll_options"]}}
+
+    def _publish(self, actor, r, doc, desk, risk) -> str:
+        """Makes the article from the composed fields, attaches its pictures and poll, records its provenance, applies the editors' stream, publishes
+        it and files the payout claim."""
+        fields, prov, owner_name = self.compose(r, doc, desk, risk)
+        meta = desk["meta"]
         slug = self._news.submit(actor, fields, draft=False)
         client = self._r.gw._c
+
         def extras(payload):
             status, _ = client.json("POST", f"/v1/extras/{slug}", {"owner": r["owner"], **payload}, None)
             if status >= 300:
                 raise PolicyError("could not attach the report's pictures or poll to the article")
         extras({})
-        images = [doc["key_image"], *doc["conclusion"]["support"]]
-        for mid in [m for m in dict.fromkeys(images) if m][:6]:
+        for mid in [m for m in dict.fromkeys([doc["key_image"], *doc["conclusion"]["support"]]) if m][:6]:
             m = self._r.gw.call("GET", f"/v1/reports/{r['id']}/media/{mid}", missing=True)
             if m and m["kind"] == "image":
                 extras({"image": {"mime": m["mime"], "data": m["data"], "caption": m["name"].rsplit(".", 1)[0][:200]}})
         if doc["requests"]["poll_question"]:
             extras({"poll": {"question": doc["requests"]["poll_question"], "options": doc["requests"]["poll_options"]}})
+        client.json("POST", "/v1/meta/provenance", {"slug": slug, "data": prov}, None)
+        if meta["stream"] != "auto":
+            client.json("POST", "/v1/meta/stream", {"slug": slug, "data": {"choice": meta["stream"], "by": actor["uid"]}}, None)
         self._news.move(actor, slug, "published")
         amount = doc["requests"]["payout"]
         if amount:

@@ -141,7 +141,10 @@ def register(app, client, store, news, staff, secret):
     @app.get("/v1/public/extras/<slug>")
     def public_extras(slug):
         x = call("GET", f"/v1/extras/{slug}") if published(slug) else None
-        return jsonify(images=x["images"], poll=x["poll"]) if x else (jsonify(error="not found"), 404)
+        if not x:
+            return jsonify(error="not found"), 404
+        status, prov = client.json("GET", f"/v1/meta/provenance/{slug}", None, None)       # how the report behind the story was built and checked
+        return jsonify(images=x["images"], poll=x["poll"], provenance=prov if status == 200 else None)
 
     @app.get("/v1/public/media/<slug>/<mid>")
     def public_media(slug, mid):

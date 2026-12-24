@@ -8,10 +8,12 @@ import os
 from flask import g, jsonify, request
 
 from .decision_service import DecisionService
-from .domain import reportdoc
+from .domain import reasoning, reportdoc
 from .domain.policy import PolicyError
 from .domain.risk import RiskScorer
+from .domain.clock import NewsroomClock
 from .investigator import Investigator
+from .newsroom_service import KINDS, NewsroomService
 from .report_service import ReportService
 
 
@@ -19,7 +21,9 @@ def register(app, client, store, news, staff):
     rs = ReportService(store, client, news)
     ds = DecisionService(rs, news, risk_max=int(os.getenv("REPORT_RISK_MAX", "50")), lean_lexicon=os.getenv("LEAN_LEXICON", ""))
     inv, scorer = Investigator(news, os.getenv("LEAN_LEXICON", "")), RiskScorer()
-    app.extensions["reports"] = {"reports": rs, "decision": ds}
+    clock = NewsroomClock(os.getenv("NEWSROOM_TZ", "Asia/Dhaka"), os.getenv("NEWSROOM_OPEN", "18:00"), os.getenv("NEWSROOM_CLOSE", "01:00"))
+    nr = NewsroomService(rs, ds, clock, enforce=os.getenv("NEWSROOM_ENFORCE", "1") != "0")
+    app.extensions["reports"] = {"reports": rs, "decision": ds, "newsroom": nr}
 
     def body() -> dict:
         d = request.get_json(silent=True, force=True)
@@ -52,6 +56,30 @@ def register(app, client, store, news, staff):
     @staff
     def reports_work(rid):
         return jsonify(work=rs.save_work(g.actor, rid, body().get("doc")))
+
+    @app.put("/v1/staff/reports/<rid>/stage/<stage>")
+    @staff
+    def reports_stage(rid, stage):
+        return jsonify(work=rs.save_stage(g.actor, rid, stage, body().get("data")))
+
+    @app.post("/v1/staff/reports/<rid>/advance")
+    @staff
+    def reports_advance(rid):
+        d = body()
+        return jsonify(message=rs.advance(g.actor, rid, str(d.get("stage", "")), str(d.get("message", ""))))
+
+    @app.get("/v1/staff/reports/<rid>/map")
+    @staff
+    def reports_map(rid):
+        words = [w for w in request.args.get("words", "").split(",") if w.strip()] if "words" in request.args else None
+        top = int(request.args["top"]) if request.args.get("top", "").isdigit() else 24
+        return jsonify(rs.story_map(g.actor, rid, request.args.get("mode", ""), words, top))
+
+    @app.get("/v1/staff/reasoning/template")
+    @staff
+    def reasoning_template():
+        t = reasoning.template(request.args.get("form", ""))
+        return jsonify(premises=t[0], conclusion=t[1]) if t else jsonify(premises=None, conclusion=None)
 
     @app.post("/v1/staff/reports/<rid>/git")
     @staff
@@ -108,7 +136,11 @@ def register(app, client, store, news, staff):
     @staff
     def reports_preview(rid):
         v = rs.view(g.actor, rid)
-        return jsonify(view=v, risk=scorer.score(v["work"], reportdoc.full_text(v["work"])))
+        try:
+            meta = ds._auto_meta(v["work"])                           # what the published page would show: Dewey, political stream, Morse
+        except Exception:                                             # a report too short to analyse has no preview yet
+            meta = None
+        return jsonify(view=v, risk=scorer.score(v["work"], reportdoc.full_text(v["work"])), meta=meta)
 
     # ---- editors: the Decision tab ----
     @app.get("/v1/staff/decision")
@@ -145,3 +177,60 @@ def register(app, client, store, news, staff):
     def decision_decide(rid):
         d = body()
         return jsonify(ds.decide(g.actor, rid, str(d.get("action", "")), str(d.get("notes", "")), str(d.get("override_reason", ""))))
+
+    # ---- priority, the readers' preview, and the newsroom ----
+    @app.put("/v1/staff/reports/<rid>/priority")
+    @staff
+    def reports_priority(rid):
+        return jsonify(message=rs.set_priority(g.actor, rid, body().get("level")))
+
+    @app.get("/v1/staff/decision/<rid>/readers")
+    @staff
+    def decision_readers(rid):
+        return jsonify(ds.readers_preview(g.actor, rid))
+
+    @app.get("/v1/staff/newsroom")
+    @staff
+    def newsroom_home():
+        rs._need(g.actor, "decide")
+        by = {k: nr.requests(g.actor, (k,)) for k in ("request", "response", "ready", "hold")}
+        return jsonify(clock=nr.status(), kinds=KINDS, **by)
+
+    @app.get("/v1/staff/newsroom/history")
+    @staff
+    def newsroom_history():
+        return jsonify(items=nr.history(g.actor, request.args.get("since", ""), request.args.get("until", "")))
+
+    @app.get("/v1/staff/newsroom/analytics")
+    @staff
+    def newsroom_analytics():
+        return jsonify(nr.analytics(g.actor, request.args.get("period", "day"), request.args.get("view", "all"), request.args.get("since", ""), request.args.get("until", "")))
+
+    @app.get("/v1/staff/newsroom/requests/<qid>")
+    @staff
+    def newsroom_payload(qid):
+        return jsonify(nr.payload(g.actor, qid))
+
+    @app.post("/v1/staff/newsroom/requests")
+    @staff
+    def newsroom_create():
+        d = body()
+        return jsonify(id=nr.create(g.actor, d.get("kind"), d.get("headline"), d.get("reporter", ""), d.get("notes", ""), d.get("category", ""), d.get("location", ""))), 201
+
+    @app.post("/v1/staff/newsroom/requests/<qid>/<action>")
+    @staff
+    def newsroom_action(qid, action):
+        d = body()
+        if action == "pull":
+            return jsonify(message=nr.pull(g.actor, qid))
+        if action == "push":
+            return jsonify(message=nr.push(g.actor, qid))
+        if action == "publish":
+            return jsonify(nr.publish(g.actor, qid, str(d.get("override_reason", ""))))
+        if action == "hold":
+            return jsonify(message=nr.hold(g.actor, qid, d.get("reason")))
+        if action == "release":
+            return jsonify(message=nr.release(g.actor, qid))
+        if action == "decline":
+            return jsonify(message=nr.decline(g.actor, qid, d.get("reason")))
+        raise PolicyError("unknown action")

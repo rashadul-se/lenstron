@@ -7,7 +7,7 @@ FROM registry.fedoraproject.org/fedora:${FEDORA_VERSION}
 LABEL org.opencontainers.image.title="dFoT (database + business rules + UI)"
 
 # Fedora's own signed packages (no pip, no compiler in the image).
-RUN dnf -y --setopt=install_weak_deps=False --setopt=tsflags=nodocs install python3 python3-flask python3-jinja2 python3-numpy python3-cryptography python3-defusedxml python3-requests python3-gunicorn python3-boto3 \
+RUN dnf -y --setopt=install_weak_deps=False --setopt=tsflags=nodocs install python3 python3-flask python3-jinja2 python3-numpy python3-networkx python3-cryptography python3-defusedxml python3-requests python3-gunicorn python3-boto3 \
  && dnf clean all && rm -rf /var/cache/dnf /var/log/dnf*
 
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/app ROLE=all

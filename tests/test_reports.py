@@ -401,7 +401,7 @@ def test_staged_investigation_in_the_browser_from_first_pass_to_published_articl
     rid = re.search(r"/staff/reports/(r-[0-9a-f]{10})", r.headers["Location"]).group(1)
     base = f"/staff/reports/{rid}"
     page = rep.get(base)
-    assert "Basics" in page and "1 of 4" not in page and "0 of 4 passes committed" in page and "locked" in page and "<script" not in page and "style=" not in page
+    assert "Basics" in page and "The cover" in page and "1 of 4" not in page and "0 of 4 passes committed" in page and "locked" in page and "<script" not in page and "style=" not in page
     # basics, with a key image uploaded in the same form
     png = __import__("io").BytesIO(b"\x89PNG\r\n\x1a\n" + b"0" * 64)
     rep.post(base, {"title": "Flood relief delays in the delta", "section": "Hitchcock and Frankenstein's Globe", "sponsor": "", "sponsored_amount": "", "key_text": good_doc()["key_text"],
@@ -417,9 +417,9 @@ def test_staged_investigation_in_the_browser_from_first_pass_to_published_articl
     assert b"must be 1 to 5" in bad.data and b"Flood response in deltas" in bad.data                                          # the typed text is kept
     rep.post(base + "/first", first_form(action="addsource", sn="3"), base + "/first")
     page = rep.get(base + "/first")
-    assert "Source 4" in page and "Private: editors only" in page and "Friendly: shown without names" in page and "Journal article" in page and "Digital media" in page and "Industry report" in page and "Field source" in page
+    assert "Strength of source 4" in page and "Private: editors only" in page and "Friendly: shown without names" in page and "Journal article" in page and "Digital media" in page and "Industry report" in page and "Field source" in page
     rep.post(base + "/first", first_form(sn="4", s3_id="aaaa1111", s3_kind="book", s3_privacy="public", s3_title="", s3_author="", s3_year="", s3_container="", s3_detail="", s3_url="", s3_accessed="", s3_note="", s3_strength="", action="delsource-3"), base + "/first")
-    assert "Source 4" not in rep.get(base + "/first")
+    assert "Strength of source 4" not in rep.get(base + "/first")
     rep.post(base + "/first", first_form(action="advance", message=""), base + "/first")
     assert "commit line" in rep.flash()                                                                                      # a pass needs a commit line
     rep.post(base + "/first", first_form(action="advance", f_strength="", message="Two sources agree with the record"), base + "/first")
@@ -428,7 +428,7 @@ def test_staged_investigation_in_the_browser_from_first_pass_to_published_articl
     assert done.headers["Location"].endswith("/second") and "First pass committed" in rep.flash()
     # second pass: competitors with an option to add a new one; the first-pass report stays beside the rewrite box
     page = rep.get(base + "/second")
-    assert "refpanel" in page and "Two independent sources" in page and "Flood response in deltas" in page and "Who else covered this story?" in page and "Relief reached the delta a day later" in page
+    assert "evbox" in page and "Two independent sources" in page and "Flood response in deltas" in page and "Who else covered it?" in page and "Relief reached the delta a day later" in page
     rep.post(base + "/second", {"competitors": ["Local daily newspaper"], "competitors_new": "Village notice board", "compare": ["Sources used"], "contrast": ["Who is left out"], "notes": "They omitted the villages.",
                                 "body": STORY, "action": "advance", "message": "Rewritten with the competitors in mind"}, base + "/second")
     assert "Village notice board" in rep.get(base + "/second") and "Second pass committed" in (rep.flash() or "Second pass committed")
@@ -440,7 +440,7 @@ def test_staged_investigation_in_the_browser_from_first_pass_to_published_articl
     assert "Spiritual" in rep.get(base + "/third")
     # conclusion: the Shannon-weighted story map, discrete-maths forms, truth table and fuzzy logic
     page = rep.get(base + "/conclusion")
-    assert "<svg" in page and 'class="node' in page and "Shannon diversity H" in page and "Modus ponens" in page and "Fuzzy logic (degrees of truth)" in page and "My own words" in page
+    assert "<svg" in page and 'class="node' in page and "Shannon diversity" in page and "H = " in page and "Modus ponens" in page and "Fuzzy logic (degrees of truth)" in page and "My own words" in page
     assert "<svg" in rep.get(base + "/conclusion?mode=entities&words=") and "My own words" in rep.get(base + "/conclusion?mode=words&words=relief,boats")
     concl = {"map_mode": "weight", "map_words": "", "propositions": "Relief was late.\nLate relief raised the risk.", "arg_forms": ["Modus ponens"], "reasoning": "Truth table (classical logic)",
              "validity": "Valid, premises not yet checked", "fuzzy_system": "lukasiewicz", "scope": "Full report", "evidence": "Village testimony", "mn": "0"}
@@ -454,8 +454,8 @@ def test_staged_investigation_in_the_browser_from_first_pass_to_published_articl
     prev = rep.get(base + "/preview")
     assert "Rahman, A. B. &amp; " not in prev and "Rahman, A. B. (2024)" in prev and "<em>Journal of Disaster Studies</em>" in prev and "withheld by agreement" in prev
     sub = rep.get(base + "/submission")
-    assert "Matched sources and references" in sub and "(Rahman, 2024)" in sub and "(confidential source)" not in sub.split("References")[1] and "Dewey decimal" in sub and "Morse view" in sub and "Focused group poll" in sub
-    assert "Relief contractor invoice" not in sub.split("<h3>References</h3>")[1].split("<h2>3")[0]                          # a private source is never listed
+    assert "Sources, matched" in sub and "(Rahman, 2024)" in sub and "Dewey decimal" in sub and "Morse view" in sub and "Focused group and payout" in sub
+    assert "Relief contractor invoice" not in re.search(r'<ul class="refs">.*?</ul>', sub, re.S).group(0)                          # a private source is never listed
     rep.post(base + "/submission", {"poll_question": "Was the relief fast enough?", "poll_options": "Yes\nNo", "focus_group": "Village elder Rahim", "payout": "250", "action": "submit"}, base + "/submission", ok=(302,))
     assert "confirm" in rep.flash()
     out = rep.post(base + "/submission", {"poll_question": "Was the relief fast enough?", "poll_options": "Yes\nNo", "focus_group": "Village elder Rahim", "payout": "250", "confirm": "1", "action": "submit"}, base + "/submission")

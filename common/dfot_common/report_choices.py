@@ -42,3 +42,15 @@ DEWEY_CLASSES = (("000", "000 Computer science, information and general works"),
                  ("300", "300 Social sciences"), ("400", "400 Language"), ("500", "500 Science"), ("600", "600 Technology"), ("700", "700 Arts and recreation"),
                  ("800", "800 Literature"), ("900", "900 History and geography"))
 STAGES = (("first", "First pass"), ("second", "Second pass"), ("third", "Third pass"), ("conclusion", "Conclusion"))
+
+# one-tap lines for the people who would otherwise type the same sentence again and again
+COMMIT_PRESETS = {"first": ("Sources checked and the finding drafted", "Two independent sources agree", "An official record confirms the claim", "Evidence is thin: flagged for the editors"),
+                  "second": ("Rewritten after comparing the competitors", "Added what rivals missed", "Tightened the wording and removed loaded language", "Checked every figure against its source"),
+                  "third": ("Impact and theories applied", "Framed with the main media theory", "Added crisis and legal perspectives", "Summarised what the theories add"),
+                  "conclusion": ("Argument checked and the conclusion drawn", "The conclusion follows from the evidence", "Scope set and media attached", "Formal check passed")}
+HOLD_REASONS = ("Waiting for a second source", "Waiting for a legal check", "Waiting for the reporter's reply", "Waiting for a right of reply", "Scheduled for a later edition")
+DECLINE_REASONS = ("Could not be confirmed by a second source", "Duplicate of another request", "Outside what this newsroom covers", "Not enough public interest")
+CHANGE_NOTES = ("Add a second named source for the key claim.", "Reduce loaded language and absolutes.", "Offer the people named a right of reply and say so.", "Show the evidence behind every figure.",
+                "Shorten and tighten the first paragraph.")
+REJECT_NOTES = ("The key claim could not be verified after the source checks.", "Substantial overlap with another report without credit.", "The legal risk is too high to publish.",
+                "The story is not ready and the reporter has not answered the editors' requests.")

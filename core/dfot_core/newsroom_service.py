@@ -8,6 +8,7 @@ import secrets
 from datetime import datetime, timezone
 
 from .decision_service import DecisionService
+from .domain import estimate
 from .domain.clock import NewsroomClock
 from .domain.policy import PolicyError
 from .report_service import ReportService
@@ -22,7 +23,7 @@ class NewsroomService:
     def __init__(self, reports: ReportService, decisions: DecisionService, clock: NewsroomClock | None = None, enforce: bool = True, now=None):
         self._r, self._d, self.clock, self._enforce = reports, decisions, clock or NewsroomClock(), enforce
         self._now = now or (lambda: datetime.now(timezone.utc))
-        reports.on_submit, decisions.on_decision, decisions.publish_gate = self.on_submit, self.on_decision, self._gate
+        reports.on_submit, decisions.on_decision, decisions.publish_gate, decisions.timing = self.on_submit, self.on_decision, self._gate, self.timing
 
     # ---------- helpers ----------
     def _call(self, method, path, payload=None, params=None, **kw):
@@ -67,25 +68,54 @@ class NewsroomService:
         except Exception:                                   # the book is a record of the report, never a reason to refuse a submission
             log.exception("could not record the request for report %s", r["id"])
 
-    def on_decision(self, case_id: str, action: str, notes: str, slug: str | None) -> None:
+    def on_decision(self, case_id: str, action: str, notes: str, slug: str | None, uid: int | None = None) -> None:
         try:
             found = self._call("GET", "/requests", params={"case": case_id, "limit": 1})["items"]
             if not found:
                 return
             q = found[0]
             if action == "publish":
-                self._call("PATCH", f"/requests/{q['id']}", {"state": "published", "published": self._stamp(), "slug": slug, "assign_serial": True})
+                self._call("PATCH", f"/requests/{q['id']}", {"state": "published", "published": self._stamp(), "decided": self._stamp(), "slug": slug, "assign_serial": True, "data": {"decider_uid": uid}})
             elif action == "changes":
-                self._call("PATCH", f"/requests/{q['id']}", {"state": "returned", "data": {"reason": notes}})
+                self._call("PATCH", f"/requests/{q['id']}", {"state": "returned", "decided": self._stamp(), "data": {"reason": notes, "decider_uid": uid}})
             elif action == "reject":
-                self._call("PATCH", f"/requests/{q['id']}", {"state": "declined", "data": {"reason": notes}})
+                self._call("PATCH", f"/requests/{q['id']}", {"state": "declined", "decided": self._stamp(), "data": {"reason": notes, "decider_uid": uid}})
         except Exception:
             log.exception("could not update the request for report %s", case_id)
 
     # ---------- the tables ----------
     def requests(self, actor: dict, states: tuple = ("request",)) -> list:
         self._r._need(actor, "decide")
-        return self._call("GET", "/requests", params={"states": ",".join(states), "limit": 200})["items"]
+        items = self._call("GET", "/requests", params={"states": ",".join(states), "limit": 200})["items"]
+        if set(states) & {"request", "response", "ready"}:
+            typ = self.typical(actor["uid"])
+            for q in items:
+                q["timing"] = estimate.delay_tag(self._minutes_since(q["arrived"]), typ)
+        return items
+
+    # ---------- time to decision, and delay against history ----------
+    def _minutes_since(self, stamp: str) -> float:
+        then = datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        return max(0.0, (self._now() - then).total_seconds() / 60)
+
+    def typical(self, uid: int | None = None) -> float | None:
+        """The median minutes from arrival to decision: this editor's own if there are five or more, otherwise the whole newsroom's."""
+        done = self._call("GET", "/requests", params={"states": "published,declined,returned", "limit": 200})["items"]
+        mins = [(q, (datetime.strptime(q["decided"], "%Y-%m-%dT%H:%M:%SZ") - datetime.strptime(q["arrived"], "%Y-%m-%dT%H:%M:%SZ")).total_seconds() / 60) for q in done if q.get("decided")]
+        mine = [m for q, m in mins if uid is not None and q["data"].get("decider_uid") == uid]
+        return estimate.typical(mine if len(mine) >= 5 else [m for _, m in mins])
+
+    def timing(self, actor: dict, case_id: str, open_checks: int) -> dict | None:
+        """The header for a case: how long it has waited against history (+1, 0 or -1) and the estimated time to decision."""
+        found = self._call("GET", "/requests", params={"case": case_id, "limit": 1})["items"]
+        if not found:
+            return None
+        q = found[0]
+        typ = self.typical(actor["uid"])
+        ahead = sum(1 for x in self._call("GET", "/requests", params={"states": "request,response,ready", "limit": 200})["items"] if x["arrived"] < q["arrived"] and x["id"] != q["id"])
+        waited = self._minutes_since(q["arrived"])
+        return {**estimate.delay_tag(waited, typ), "estimate": estimate.estimate(open_checks, ahead, typ), "waited_text": estimate.human(waited), "typical_text": estimate.human(typ) if typ else "",
+                "delay_text": ("+" if (typ and waited > typ) else "-") + estimate.human(waited - typ) if typ else "", "request": q["id"]}
 
     def create(self, actor: dict, kind: str, headline: str, reporter: str = "", notes: str = "", category: str = "", location: str = "") -> str:
         self._r._need(actor, "decide")
@@ -153,7 +183,7 @@ class NewsroomService:
         reason = str(reason or "").strip()[:500]
         if len(reason) < 10:
             raise PolicyError("give a reason for declining (at least 10 characters)")
-        self._move(rid, ("request", "response", "hold"), state="declined", data={"reason": reason})
+        self._move(rid, ("request", "response", "hold"), state="declined", decided=self._stamp(), data={"reason": reason, "decider_uid": actor["uid"]})
         self._r._audit(actor, "newsroom.decline", rid)
         return "Declined."
 

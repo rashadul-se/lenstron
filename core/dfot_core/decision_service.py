@@ -35,6 +35,7 @@ class DecisionService:
         self._r, self._news, self._policy, self._risk_max = reports, news, policy or Policy(), risk_max
         self._risk, self._inv = RiskScorer(), Investigator(news, lean_lexicon)
         self.on_decision = None                                  # the newsroom listens here: changes asked, rejected, published
+        self.timing = None                                       # the newsroom's delay-against-history header
         self.publish_gate = None                                 # the newsroom's clock: publishing waits for pick time
 
     # ---------- helpers ----------
@@ -110,8 +111,11 @@ class DecisionService:
                 "focus_group": doc["requests"]["focus_group"], "legal_items": LEGAL_ITEMS, "labels": LABELS, "channels": CHANNELS, "statuses": STATUSES, "verdicts": VERDICTS,
                 "usable": [i for i, _ in self._usable(doc)], "own": r["owner"] == actor["uid"], "can_override": actor["role"] == "admin",
                 "article_slug": (r["meta"].get("archive") or {}).get("slug")}
+        sub_vet = (r["meta"].get("vet") or {}).get(sub["hash"])
+        pack["originality"] = {**sub_vet, "with": [{**w, "title": w["title"] if w["state"] not in ("draft", "") else "a draft by another reporter"} for w in sub_vet["with"]]} if sub_vet else None
         pack["outreach"] = [{**o, "draft": self.draft_message(doc, o)} for o in desk["outreach"]]
         pack["blockers"] = self.blockers(actor, r, doc, desk, risk, integrity, override_reason) if r["state"] == "submitted" else []
+        pack["timing"] = self.timing(actor, rid, len(pack["blockers"]) + 1) if self.timing and r["state"] == "submitted" else None
         return pack
 
     # ---------- outreach: email, text, callers, guest letters ----------
@@ -214,6 +218,9 @@ class DecisionService:
             out.append(f"Legal issue open: {label}." if v == "issue" else f"Legal check not done: {label}.") if v not in ("ok", "na") else None
         if desk["label"] not in LABELS:
             out.append("Choose the article label.")
+        vet = (r["meta"].get("vet") or {}).get(((r["meta"].get("submissions") or [{}])[-1]).get("hash"))
+        if vet and vet["tag"] == -1 and desk["legal"].get("copyright") not in ("ok", "na"):
+            out.append(f"Originality vetting found {round(vet['overlap'] * 100)}% overlap with another report and no credit: confirm permission, or ask the reporter to remove it, then mark the copyright check OK.")
         if not desk["theory_ok"]:
             out.append("Confirm the theory check (media, crisis, criminology or penology).")
         if not 1 <= desk["rating"] <= 5:
@@ -252,7 +259,7 @@ class DecisionService:
             self._r.gw.call("PATCH", f"/v1/reports/{rid}", {"state": "changes", "expect_state": ["submitted"]})
             self._r._audit(actor, "decision.changes", rid)
             if self.on_decision:
-                self.on_decision(rid, "changes", notes, None)
+                self.on_decision(rid, "changes", notes, None, actor["uid"])
             return {"state": "changes"}
         text = reportdoc.full_text(doc)
         risk = self._risk.score(doc, text, desk)
@@ -261,10 +268,10 @@ class DecisionService:
                 raise PolicyError("a rejection needs a rating and a reason of at least 10 characters")
             imp = self.impression(doc, desk, risk, rejected=True)
             self._r._meta(r, desk={**r["meta"].get("desk", {}), **desk}, archive={"hash": sub["hash"], "at": now(), "impression": imp, "decision": "rejected", "by": actor["name"]})
-            self._r.gw.call("PATCH", f"/v1/reports/{rid}", {"state": "rejected", "impression": imp["score"], "expect_state": ["submitted"]})
+            self._r.gw.call("PATCH", f"/v1/reports/{rid}", {"state": "rejected", "impression": imp["score"], "head": {**(r["head"] or {}), "decision": "rejected"}, "expect_state": ["submitted"]})
             self._r._audit(actor, "decision.reject", rid)
             if self.on_decision:
-                self.on_decision(rid, "reject", notes, None)
+                self.on_decision(rid, "reject", notes, None, actor["uid"])
             return {"state": "rejected", "impression": imp["score"]}
         if action != "publish":
             raise PolicyError("unknown decision")
@@ -284,10 +291,10 @@ class DecisionService:
         imp = self.impression(doc, desk, risk)
         self._r._meta(r, desk={**r["meta"].get("desk", {}), **desk}, archive={"slug": slug, "hash": sub["hash"], "at": now(), "impression": imp, "decision": "published",
                       "by": actor["name"], "risk": risk["score"], "override": override_reason.strip()[:300] if overridden else ""})
-        self._r.gw.call("PATCH", f"/v1/reports/{rid}", {"state": "reviewed", "impression": imp["score"]})
+        self._r.gw.call("PATCH", f"/v1/reports/{rid}", {"state": "reviewed", "impression": imp["score"], "head": {**(r["head"] or {}), "slug": slug, "decision": "published"}})
         self._r._audit(actor, "decision.publish.override" if overridden else "decision.publish", rid)
         if self.on_decision:
-            self.on_decision(rid, "publish", "", slug)
+            self.on_decision(rid, "publish", "", slug, actor["uid"])
         return {"state": "reviewed", "slug": slug, "impression": imp["score"]}
 
     # ---------- the published-article details the editors can adjust ----------

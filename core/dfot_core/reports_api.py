@@ -13,7 +13,9 @@ from .domain.policy import PolicyError
 from .domain.risk import RiskScorer
 from .domain.clock import NewsroomClock
 from .investigator import Investigator
+from .casefile_service import CaseFileService
 from .newsroom_service import KINDS, NewsroomService
+from .pulse_service import PulseService
 from .report_service import ReportService
 
 
@@ -23,7 +25,8 @@ def register(app, client, store, news, staff):
     inv, scorer = Investigator(news, os.getenv("LEAN_LEXICON", "")), RiskScorer()
     clock = NewsroomClock(os.getenv("NEWSROOM_TZ", "Asia/Dhaka"), os.getenv("NEWSROOM_OPEN", "18:00"), os.getenv("NEWSROOM_CLOSE", "01:00"))
     nr = NewsroomService(rs, ds, clock, enforce=os.getenv("NEWSROOM_ENFORCE", "1") != "0")
-    app.extensions["reports"] = {"reports": rs, "decision": ds, "newsroom": nr}
+    cf, pu = CaseFileService(rs, nr), PulseService(rs, nr)
+    app.extensions["reports"] = {"reports": rs, "decision": ds, "newsroom": nr, "casefile": cf, "pulse": pu}
 
     def body() -> dict:
         d = request.get_json(silent=True, force=True)
@@ -234,3 +237,33 @@ def register(app, client, store, news, staff):
         if action == "decline":
             return jsonify(message=nr.decline(g.actor, qid, d.get("reason")))
         raise PolicyError("unknown action")
+
+    # ---- the case file, the pulse, the employees, and anonymous reader totals ----
+    @app.get("/v1/staff/case/<any_id>")
+    @staff
+    def case_timeline(any_id):
+        return jsonify(cf.timeline(g.actor, any_id))
+
+    @app.get("/v1/staff/case/<any_id>/faces")
+    @staff
+    def case_faces(any_id):
+        return jsonify(cf.faces(g.actor, any_id, request.args.get("kind", "")))
+
+    @app.get("/v1/staff/pulse")
+    @staff
+    def staff_pulse():
+        return jsonify(pu.pulse(g.actor))
+
+    @app.get("/v1/staff/employees")
+    @staff
+    def staff_employees():
+        return jsonify(pu.employees(g.actor, request.args.get("category", ""), request.args.get("sort", "score")))
+
+    @app.get("/v1/staff/employees/<int:uid>")
+    @staff
+    def staff_employee(uid):
+        return jsonify(pu.employee(g.actor, uid, request.args.get("category", ""), request.args.get("sort", "contribution")))
+
+    @app.post("/v1/public/views")
+    def public_views():
+        return jsonify(stored=pu.record_views(body().get("counts")))

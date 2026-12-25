@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import base64
 import inspect
+import logging
 import re
 import secrets
 from datetime import datetime, timezone
 
-from .domain import citations, gitlike, reasoning, reportdoc, stages
+from .domain import citations, gitlike, reasoning, reportdoc, stages, vetting
 from .domain.policy import Policy, PolicyError
 from .domain.risk import RiskScorer
 from .mapping import storymap
@@ -174,7 +175,7 @@ class ReportService:
                 params["states"] = "reviewed,rejected"
         items = self.gw.call("GET", "/v1/reports", params=params | {"limit": 100})["items"]
         return [{"id": i["id"], "title": (i["head"] or {}).get("title", ""), "author": (i["head"] or {}).get("author", ""), "state": i["state"], "branch": i["branch"],
-                 "updated": i["updated"], "impression": i["impression"], "owner": i["owner"], "section": (i["head"] or {}).get("section", ""), **{k: (i["head"] or {}).get(k) for k in ("stage", "sources", "cards", "risk", "priority", "last", "location")}} for i in items]
+                 "updated": i["updated"], "impression": i["impression"], "owner": i["owner"], "section": (i["head"] or {}).get("section", ""), **{k: (i["head"] or {}).get(k) for k in ("stage", "sources", "cards", "risk", "priority", "last", "location", "slug", "decision")}} for i in items]
 
     def record(self, actor: dict, uid: int | None = None) -> dict:
         """A reporter's track record from reviewed reports: the impression scores that guide future reports."""
@@ -198,7 +199,7 @@ class ReportService:
         info = []
         for name, h in sorted(branches.items()):
             rh = remotes.get(name)
-            info.append({"name": name, "hash": h, "current": name == r["branch"], "pushed": rh == h, "remote": rh,
+            info.append({"name": name, "hash": h, "current": name == r["branch"], "pushed": rh == h, "remote": rh, "vet": self._vet_view(self.vetting(r, h), actor, True),
                          "ahead": len([x for x in gitlike.ancestors(commits, h) if x not in set(gitlike.ancestors(commits, rh))]) if rh != h else 0})
         res = reasoning.evaluate(work["conclusion"])
         return {"id": rid, "owner": r["owner"], "owner_name": r["meta"].get("owner_name", ""), "state": r["state"], "branch": r["branch"], "head": head,
@@ -283,7 +284,28 @@ class ReportService:
                      "doc": doc, "ref": {"kind": "branch", "name": r["branch"], "hash": h, "expect": [parent]}}, ok=(201,))
         r["refs"] = [x for x in r["refs"] if not (x["kind"] == "branch" and x["name"] == r["branch"])] + [{"kind": "branch", "name": r["branch"], "hash": h}]
         self.gw.call("PATCH", f"/v1/reports/{r['id']}", {"work": doc, "head": self._summary(r, doc, message, at)})
+        self._vet(r, doc, h)
         return h
+
+    def _vet(self, r: dict, doc: dict, commit: str) -> None:
+        """Checks the commit against everyone else's committed work, then adds its fingerprints to the index. A failure here never blocks a commit."""
+        try:
+            hashes = vetting.shingles(reportdoc.full_text(doc))
+            matches = self.gw.call("POST", "/v1/shingles/match", {"hashes": hashes, "exclude": r["id"]})["matches"] if hashes else []
+            others = {}
+            for m in matches:
+                o = self.gw.get(m["rid"])
+                if o:
+                    others[m["rid"]] = {"title": (o["head"] or {}).get("title", ""), "state": o["state"], "slug": ((o["meta"] or {}).get("archive") or {}).get("slug", "")}
+            result = vetting.verdict(len(hashes), matches, doc, others)
+            self.gw.call("POST", "/v1/shingles/add", {"rid": r["id"], "hashes": hashes})
+            vet = {**(r["meta"].get("vet") or {}), commit: result}
+            self._meta(r, vet=dict(list(vet.items())[-200:]))
+        except Exception:                                                  # vetting is a safeguard, not a gate on writing
+            logging.getLogger("reports").exception("could not vet commit %s", commit)
+
+    def vetting(self, r: dict, commit: str | None) -> dict | None:
+        return (r["meta"].get("vet") or {}).get(commit) if commit else None
 
     def _summary(self, r: dict, doc: dict, message: str = "", at: str = "") -> dict:
         """The few facts the case lists show without opening the report: stage, counts, risk, priority and the last commit line."""
@@ -455,7 +477,18 @@ class ReportService:
         for refs, prefix in ((branches, ""), (tags, "tag: "), (remotes, "origin/")):
             for n, h in refs.items():
                 labels.setdefault(h, []).append(prefix + n)
-        return [{**commits[h], "short": h[:8], "refs": labels.get(h, []), "merge": bool(commits[h]["parent2"])} for h in gitlike.ancestors(commits, start)]
+        vet = r["meta"].get("vet") or {}
+        mine = self._policy.can(actor["role"], "decide") or r["owner"] == actor["uid"]
+        return [{**commits[h], "short": h[:8], "refs": labels.get(h, []), "merge": bool(commits[h]["parent2"]), "vet": self._vet_view(vet.get(h), actor, mine)} for h in gitlike.ancestors(commits, start)]
+
+    def _vet_view(self, v: dict | None, actor: dict, show: bool) -> dict | None:
+        """Reporters see the tag and the overlap; other people's drafts are named only to editors, and only once they are submitted."""
+        if not v:
+            return None
+        editor = self._policy.can(actor["role"], "decide")
+        return {"tag": v["tag"], "label": v["label"], "overlap": v["overlap"], "note": v.get("note", ""),
+                "with": [{"title": w["title"] if editor and w["state"] not in ("draft", "") else "another report in this newsroom", "overlap": w["overlap"], "credited": w["credited"], "tag": w["tag"], "report": w["report"] if editor else ""}
+                         for w in v["with"]]}
 
     def resolve_spec(self, r: dict, spec: str):
         spec = (spec or "work").strip()

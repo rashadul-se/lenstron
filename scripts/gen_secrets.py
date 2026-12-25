@@ -4,6 +4,8 @@ import os
 import secrets
 import sys
 
+from _term import paint
+
 path = ".env"
 if os.path.exists(path) and "--force" not in sys.argv:
     sys.exit(".env already exists; use --force to replace it")
@@ -13,6 +15,6 @@ lines += ["SECURE_COOKIES=0", "BOOTSTRAP_ADMIN_EMAIL=admin@example.com",
 fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
 with os.fdopen(fd, "w") as f:
     f.write("\n".join(lines) + "\n")
-print("wrote .env (permissions 600). Sign in at http://localhost:8080/staff with the admin email and password inside it.")
-print("SECURE_COOKIES=0 is for local http only: leave it out in production.")
-print("Keep STORE_KEY safe: the database cannot be read without it.")
+print(paint("\u2714", "ok") + " wrote .env (permissions 600). Sign in at http://localhost:8080/staff with the admin email and password inside it.")
+print(paint("!", "warn") + " SECURE_COOKIES=0 is for local http only: leave it out in production.")
+print(paint("!", "warn") + " Keep STORE_KEY safe: the database cannot be read without it.")

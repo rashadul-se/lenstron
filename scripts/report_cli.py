@@ -14,7 +14,7 @@ enforces (owner only, clean working copy before switching branch, fast-forward-o
     python scripts/report_cli.py checkout|merge|resolve|revert|tag|push|discard|log|diff|status|submit ...
     python scripts/report_cli.py investigate r-1a2b3c4d5e "The ministry says 4,000 families were moved" [--url https://...]
 Editors also have:  queue | pack RID | decide RID publish|changes|reject --notes "..." [--override "reason"]
-                    clock | requests | nr-pull|nr-push|nr-publish|nr-hold|nr-release QID | analytics --period month --view published"""
+                    pulse | employees | case ID | faces ID | clock | requests | nr-pull|nr-push|nr-publish|nr-hold|nr-release QID | analytics --period month --view published"""
 from __future__ import annotations
 
 import argparse
@@ -24,6 +24,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "common"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _term import bar, chip, heading, paint, table  # noqa: E402
 from dfot_common.signing import ServiceSigner  # noqa: E402
 from dfot_common.transport import SignedClient, UpstreamError  # noqa: E402
 
@@ -95,6 +97,10 @@ def build_parser() -> argparse.ArgumentParser:
     cmd("nr-hold", ("qid", {}), ("-m", {"dest": "reason", "required": True}), help="editors: put a request on hold with a reason")
     cmd("analytics", ("--period", {"default": "day", "choices": ["day", "month", "quarter", "year"]}), ("--view", {"default": "all", "choices": ["all", "request", "response", "published"]}),
         ("--since", {"default": ""}), ("--until", {"default": ""}), help="editors: requests, responses and publications by period")
+    cmd("pulse", help="editors: the impression score and the number of readers")
+    cmd("employees", ("--category", {"default": ""}), ("--sort", {"default": "score", "choices": ["score", "contribution", "payout", "reports"]}), help="editors: each reporter's performance, reports and payout")
+    cmd("case", ("id", {"help": "a case number (r-...) or a request token (q-...)"}), help="the historical log of a case with its final result")
+    cmd("faces", ("id", {}), ("--kind", {"default": ""}), help="the real faces of a case: names and other entities with Shannon scores")
     cmd("queue", help="editors: reports waiting for a decision")
     cmd("pack", rid, help="editors: the review pack (risk score, blockers, outreach)")
     cmd("decide", rid, ("action", {"choices": ["publish", "changes", "reject"]}), ("--notes", {"default": ""}), ("--override", {"default": ""}))
@@ -106,8 +112,9 @@ def run(args, api: Api) -> int:
     git = lambda op, **kw: print(api("POST", base + "/git", {"op": op, **kw})["message"])  # noqa: E731
     c = args.cmd
     if c == "list":
-        for i in api("GET", "/v1/staff/reports", params={"scope": args.scope})["items"]:
-            print(f"{i['id']}  {i['state']:<10} {i['branch']:<12} {'' if i['impression'] is None else 'impression ' + str(i['impression']):<15} {i['title']}")
+        items = api("GET", "/v1/staff/reports", params={"scope": args.scope})["items"]
+        print(table(["Case", "State", "Pass", "Pri", "Risk", "Impression", "Title"], [[i["id"], i["state"], i.get("stage") or "first", {1: "high", 2: "norm", 3: "low"}.get(i.get("priority") or 2),
+              "" if i.get("risk") is None else i["risk"], "" if i["impression"] is None else f"{bar(i['impression'], 100, 6)} {i['impression']}", i["title"]] for i in items], f"Cases ({args.scope})", right=(4,)))
     elif c == "new":
         print(api("POST", "/v1/staff/reports", {"title": args.title, "fork": args.fork})["id"])
     elif c == "status":
@@ -153,9 +160,9 @@ def run(args, api: Api) -> int:
     elif c == "discard":
         git("discard")
     elif c == "log":
-        for e in api("GET", base + "/log", params={"branch": args.branch} if args.branch else None)["items"]:
-            refs = f" ({', '.join(e['refs'])})" if e["refs"] else ""
-            print(f"{e['short']}{' merge' if e['merge'] else ''}  {e['at']}  {e['message']}{refs}")
+        rows = api("GET", base + "/log", params={"branch": args.branch} if args.branch else None)["items"]
+        print(table(["Commit", "Orig", "When", "Message"], [[e["short"] + (" merge" if e["merge"] else ""), chip(e["vet"]["tag"]) if e.get("vet") else chip(None), e["at"],
+              e["message"] + (f"  ({', '.join(e['refs'])})" if e["refs"] else "")] for e in rows], "History (Orig = originality vetting: +1 original, 0 check attribution, -1 possible copying)"))
     elif c == "diff":
         show_changes(api("GET", base + "/diff", params={"a": args.a, "b": args.b})["items"])
     elif c == "advance":
@@ -182,10 +189,12 @@ def run(args, api: Api) -> int:
         print(r["limits"])
     elif c == "clock":
         k = api("GET", "/v1/staff/newsroom")["clock"]
-        print(f"{k['mode']}: {k['left']} left until {k['next_change']} ({k['tz']}, now {k['now']}). Pick time {k['opens']} to {k['closes']}.")
+        print(heading(f"{k['mode']}: {k['left']} left", "ok" if k["open"] else "muted") + f" until {k['next_change']} ({k['tz']}, now {k['now']}). Pick time {k['opens']} to {k['closes']}.")
+        print(bar(k["elapsed"], k["phase_seconds"], 30))
     elif c == "requests":
-        for q in api("GET", "/v1/staff/newsroom")[args.state]:
-            print(f"{q['id']}  {q['kind']:<14} {q['arrived']}  {q['data'].get('reporter_name', ''):<18} {q['data'].get('headline', '')}")
+        rows = api("GET", "/v1/staff/newsroom")[args.state]
+        print(table(["Token", "Wait", "Type", "Arrived", "Reporter", "Headline"], [[q["id"], chip(q["timing"]["tag"]) + f" {q['timing']['waited']}m" if q.get("timing") else "", q["kind"], q["arrived"],
+              q["data"].get("reporter_name", ""), q["data"].get("headline", "")] for q in rows], f"Newsroom: {args.state} (Wait = minutes waiting, tagged +1 faster / 0 on par / -1 slower than history)"))
     elif c.startswith("nr-"):
         act = c[3:]
         payload = {"reason": args.reason} if act == "hold" else {}
@@ -193,16 +202,38 @@ def run(args, api: Api) -> int:
         print(r.get("message") or json.dumps(r))
     elif c == "analytics":
         d = api("GET", "/v1/staff/newsroom/analytics", params={k: v for k, v in (("period", args.period), ("view", args.view), ("since", args.since), ("until", args.until)) if v})
-        print("period".ljust(12) + "".join(col.rjust(11) for col in d["columns"]))
-        for row in d["rows"]:
-            print(row["period"].ljust(12) + "".join(str(row[col]).rjust(11) for col in d["columns"]))
-        print("total".ljust(12) + "".join(str(d["totals"][col]).rjust(11) for col in d["columns"]))
+        rows = [[r["period"], *[f"{bar(r[c], d['max'], 8)} {r[c]}" for c in d["columns"]]] for r in d["rows"]]
+        print(table(["period", *d["columns"]], [*rows, ["total", *[d["totals"][c] for c in d["columns"]]]], f"Analytics by {d['period']}"))
+    elif c == "pulse":
+        p = api("GET", "/v1/staff/pulse")
+        print(heading(f"Impression score {p['score'] if p['score'] is not None else '-'}  {p['band']}", "ok" if (p["score"] or 0) >= 70 else "warn") + f"\n{p['note']}")
+        print(f"Readers (anonymous story views): {p['readers']['today']} today, {p['readers']['week']} this week, {p['readers']['month']} this month")
+    elif c == "employees":
+        d = api("GET", "/v1/staff/employees", params={"category": args.category, "sort": args.sort})
+        print(table(["Reporter", "Performance", "Reports", "Share", "Payout", "claimed/approved/paid"], [[r["name"], f"{bar(r['score'], 100, 8)} {r['score']}" if r["score"] is not None else "-", f"{r['published']}/{r['reports']}",
+              f"{r['contribution']}%", f"{r['payout_total'] / 100:.2f}", "/".join(f"{r['payout'][k] / 100:.2f}" for k in ("claimed", "approved", "paid"))] for r in d["rows"]],
+              f"Employees{' - ' + args.category if args.category else ''} (by {args.sort})", right=(2, 3, 4)))
+    elif c == "case":
+        t = api("GET", f"/v1/staff/case/{args.id}")
+        f = t["final"]
+        print(heading(t["title"] or t["id"], "bold") + f"  case {t['case'] or '-'}  token {t['request'] or '-'}")
+        print(table(["When", "What", "Orig", "Detail"], [[e["at"], e["title"], chip(e["tag"]) if e["tag"] is not None else "", e["detail"]] for e in t["events"]], "Historical log"))
+        print(heading(f"Final result: {f['outcome']}" + (f", impression {f['impression']}" if f["impression"] is not None else "") + (f", serial {f['serial']}" if f["serial"] else ""), "ok" if f["outcome"] == "Published" else "warn"))
+    elif c == "faces":
+        f = api("GET", f"/v1/staff/case/{args.id}/faces", params={"kind": args.kind} if args.kind else None)
+        print(table(["Entity", "Type", "Mentions", "Shannon", "Share of H"], [[r["name"], r["label"], r["mentions"], r["shannon"], f"{bar(r['share'], 100, 8)} {r['share']}%"] for r in f["rows"]],
+                    f"Real faces in {f['source']} (H = {f['H']}; no photos, no face recognition)", right=(2, 3)))
     elif c == "queue":
-        for i in api("GET", "/v1/staff/decision")["items"]:
-            print(f"{i['id']}  v{i['version']}  {i['author']:<20} {i['title']}{'  (your own: another editor decides)' if i['own'] else ''}")
+        rows = api("GET", "/v1/staff/decision")["items"]
+        print(table(["Case", "Ver", "Reporter", "Title"], [[i["id"], f"v{i['version']}", i["author"], i["title"] + ("  (yours: another editor decides)" if i["own"] else "")] for i in rows], "Waiting for a decision"))
     elif c == "pack":
         p = api("GET", f"/v1/staff/decision/{args.rid}", params={"override": ""})
-        print(f"{p['doc']['title']}  by {p['owner_name']}  risk {p['risk']['score']} ({p['risk']['band']}, limit {p['risk_max']})  integrity {'ok' if p['integrity']['ok'] else 'FAILED'}")
+        print(heading(p["doc"]["title"], "bold") + f"  by {p['owner_name']}  risk {p['risk']['score']} ({p['risk']['band']}, limit {p['risk_max']})  integrity {'ok' if p['integrity']['ok'] else 'FAILED'}")
+        if p.get("timing"):
+            t = p["timing"]
+            print(f"waited {t['waited_text']} {chip(t['tag'])} {t['label']}; time to decision about {t['estimate']['minutes']} min  (T = L*S + a + b*log2(n+1))")
+        if p.get("originality"):
+            print(f"originality {chip(p['originality']['tag'])} {p['originality']['label']} ({round(p['originality']['overlap'] * 100)}% overlap)")
         for b in p["blockers"] or ["all checks passed"]:
             print("  -", b)
     elif c == "decide":

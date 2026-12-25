@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "common"))
+from _term import paint
 from dfot_common.signing import ServiceSigner  # noqa: E402
 from dfot_common.transport import SignedClient  # noqa: E402
 
@@ -20,5 +21,5 @@ if status != 200:
     sys.exit(f"sign-in refused: {data}")
 status, body = client.request("POST", "/v1/staff/articles", None, Path(sys.argv[1]).read_bytes(), "application/xml",
                               {"Authorization": "Bearer " + data["token"]})
-print(status, body.decode())
+print((paint("\u2714 accepted", "ok") if status < 300 else paint("\u2716 refused", "bad")) + f" ({status}) " + body.decode())
 sys.exit(0 if status < 300 else 1)             # a refused payload is a failure for scripts and CI

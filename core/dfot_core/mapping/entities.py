@@ -52,3 +52,22 @@ def find(text: str) -> dict:
             else:
                 i += 1
     return {n: {"count": c, "kind": kinds[n]} for n, c in found.items()}
+
+
+MONTHS = "January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec"
+EXTRA = (("date", re.compile(rf"\b(?:\d{{1,2}}\s)?(?:{MONTHS})\.?(?:\s\d{{1,2}})?(?:,?\s(?:19|20)\d{{2}})?\b|\b(?:19|20)\d{{2}}-\d{{2}}-\d{{2}}\b|\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b")),
+         ("money", re.compile(r"(?:\$|USD\s?|Tk\.?\s?|BDT\s?|\u09f3|\u20ac|\u00a3)\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:million|billion|crore|lakh|thousand))?|\b\d[\d,]*(?:\.\d+)?\s?(?:taka|dollars|euros|crore taka)\b", re.I)),
+         ("percent", re.compile(r"\b\d+(?:\.\d+)?\s?(?:%|percent|per cent)", re.I)),
+         ("quantity", re.compile(r"\b\d[\d,]*(?:\.\d+)?\s(?:people|persons|families|households|villages|houses|boats|shelters|deaths|dead|killed|injured|children|students|workers|cases)\b", re.I)))
+
+
+def find_extra(text: str) -> dict:
+    """Other named-entity types found with patterns: dates, money, percentages and counted quantities."""
+    found = {}
+    for kind, rx in EXTRA:
+        for m in rx.finditer(text or ""):
+            name = re.sub(r"\s+", " ", m.group(0).strip(" ,."))
+            if len(name) > 2:
+                e = found.setdefault(name, {"count": 0, "kind": kind})
+                e["count"] += 1
+    return found

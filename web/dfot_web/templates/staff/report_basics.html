@@ -1,22 +1,26 @@
-{% extends "staff/base.html" %}{% from "staff/report_macros.html" import csrf, flashbox, workspace, gitbar, media_view, actionbar with context %}
-{% block title %}Report basics{% endblock %}
-{% block content %}{% set w = v.work %}{% set editable = v.state in ('draft', 'changes') %}
-<h1 id="top">{{ w.title or 'Untitled report' }}</h1>{{ workspace(v, tab) }}{{ flashbox() }}
+{% extends "staff/base.html" %}{% from "staff/report_macros.html" import csrf, flashbox, workspace, gitbar, media_view, chapter, sec, row, turnbar with context %}
+{% block title %}Cover{% endblock %}
+{% block content %}{% set w = v.work %}{% set editable = v.state in ('draft', 'changes') %}<div data-ch="basics">
+{{ workspace(v, tab) }}{{ flashbox() }}{{ chapter('The cover', w.title or 'Untitled case', 'Who, where and what this case is about. Everything later builds on it.') }}
 {% if error %}<p class="error" role="alert">{{ error }} Your text below is not lost: fix the problem and save again.</p>{% endif %}
-{{ gitbar(v) }}{% if v.desk_notes %}<div class="panel"><h2>Editor's notes: changes requested</h2><p>{{ v.desk_notes }}</p></div>{% endif %}
-{% if v.forked_from %}<p class="meta">Started from your reviewed report &ldquo;{{ v.forked_from.title }}&rdquo;.</p>{% endif %}
-{% if not editable %}<p class="error">This report is {{ v.state }} and cannot be changed{% if v.state == 'submitted' %} while the editors decide{% endif %}. <a href="/staff/reports/{{ v.id }}/preview">Open the preview</a>.</p>{% endif %}
-<form method="post" enctype="multipart/form-data" class="report" action="/staff/reports/{{ v.id }}">{{ csrf() }}<fieldset class="plain"{% if not editable %} disabled{% endif %}>
-<h2>Basics</h2>
-<label>Title <input name="title" maxlength="160" value="{{ w.title }}" required></label>
-<div class="cols"><label>Menu section <select name="section">{% for s in sections() %}<option{% if w.section == s %} selected{% endif %}>{{ s }}</option>{% endfor %}</select></label>
-<label>Sponsored amount estimate <input name="sponsored_amount" inputmode="decimal" value="{{ w.sponsored_amount|money if w.sponsored_amount else '' }}"></label>
-<label>Sponsor (needed if an amount is given) <input name="sponsor" maxlength="120" value="{{ w.sponsor }}"></label></div>
-<p class="sm">Sponsored reports are always published with the &ldquo;Sponsored report&rdquo; label and the sponsor named. The amount stays internal.</p>
-<label>Location (where the story happened) <input name="location" maxlength="120" value="{{ w.location }}"></label>
-<label>Key text: what is this report about? <textarea name="key_text" rows="4" maxlength="800">{{ w.key_text }}</textarea></label>
-<div class="cols"><div><label>Key image (JPEG, PNG or WebP, up to 600 KB) <input type="file" name="key_image_file" accept="image/jpeg,image/png,image/webp"></label><input type="hidden" name="key_image" value="{{ w.key_image }}">{{ media_view(v, w.key_image) }}</div>
-<div><label>Key wave: sound or video (MP3, WAV or MP4, up to 700 KB) <input type="file" name="key_wave_file" accept="audio/mpeg,audio/wav,video/mp4"></label><input type="hidden" name="key_wave" value="{{ w.key_wave }}">{{ media_view(v, w.key_wave) }}</div></div>
-<p class="sm">Add files one at a time: the form is limited to 1.5 MB per save.</p></fieldset>
-{{ actionbar(v, tab, '', editable) }}
-{% if editable %}<p class="meta">Next: the <a href="/staff/reports/{{ v.id }}/first">first pass</a>.</p>{% endif %}</form>{% endblock %}
+{{ gitbar(v) }}{% if v.desk_notes %}<div class="panel"><h2>The editors asked for changes</h2><p>{{ v.desk_notes }}</p></div>{% endif %}
+{% if not editable %}<p class="error">This case is {{ v.state }} and cannot be changed{% if v.state == 'submitted' %} while the editors decide{% endif %}. <a href="/staff/reports/{{ v.id }}/preview">Open the preview</a>.</p>{% endif %}
+<form method="post" enctype="multipart/form-data" action="/staff/reports/{{ v.id }}"><fieldset class="plain"{% if not editable %} disabled{% endif %}>{{ csrf() }}
+<div class="book"><div class="page left"><p class="pagelabel">The cover page</p><table class="sheet"><tbody>
+{{ sec('0.1', 'Identity') }}
+{% call row('Title', 'b-title') %}<input id="b-title" name="title" maxlength="160" value="{{ w.title }}" required>{% endcall %}
+{% call row('Menu section', 'b-section') %}<select id="b-section" name="section">{% for s in sections() %}<option{% if w.section == s %} selected{% endif %}>{{ s }}</option>{% endfor %}</select>{% endcall %}
+{% call row('Location', 'b-loc', 'Where it happened') %}<input id="b-loc" name="location" maxlength="120" value="{{ w.location }}">{% endcall %}
+{{ sec('0.2', 'Funding') }}
+{% call row('Sponsor', 'b-sp', 'Needed if there is an amount') %}<input id="b-sp" name="sponsor" maxlength="120" value="{{ w.sponsor }}">{% endcall %}
+{% call row('Amount estimate', 'b-amt', 'Stays internal; the sponsor is always named and labelled') %}<input id="b-amt" name="sponsored_amount" inputmode="decimal" value="{{ w.sponsored_amount|money if w.sponsored_amount else '' }}">{% endcall %}
+{{ sec('0.3', 'Lede and media') }}
+{% call row('Key text', 'b-key', 'What is this about?') %}<textarea id="b-key" name="key_text" rows="4" maxlength="800">{{ w.key_text }}</textarea>{% endcall %}
+{% call row('Key image', 'b-img', 'JPEG, PNG or WebP, 600 KB') %}<input id="b-img" type="file" name="key_image_file" accept="image/jpeg,image/png,image/webp"><input type="hidden" name="key_image" value="{{ w.key_image }}">{{ media_view(v, w.key_image) }}{% endcall %}
+{% call row('Key wave', 'b-wave', 'MP3, WAV or MP4, 700 KB') %}<input id="b-wave" type="file" name="key_wave_file" accept="audio/mpeg,audio/wav,video/mp4"><input type="hidden" name="key_wave" value="{{ w.key_wave }}">{{ media_view(v, w.key_wave) }}{% endcall %}
+</tbody></table></div>
+<div class="page right"><aside class="evbox"><p class="pagelabel">Contents</p><dl>{% for key, label in (('first', 'Chapter 1 · First pass'), ('second', 'Chapter 2 · Second pass'), ('third', 'Chapter 3 · Third pass'), ('conclusion', 'Chapter 4 · Conclusion'), ('submission', 'Chapter 5 · Submission')) %}
+<dt data-ch="{{ key }}"><span class="vet {{ 'p1' if v.stages[key] == 'done' else 'n' }}">{{ '✔' if v.stages[key] == 'done' else '·' }}</span></dt><dd>{% if v.stages[key] == 'locked' %}<span class="sm">{{ label }} (locked)</span>{% else %}<a href="/staff/reports/{{ v.id }}/{{ key }}">{{ label }}</a>{% endif %}</dd>{% endfor %}</dl>
+<h2>This case</h2><dl><dt>Status</dt><dd>{{ v.state }}</dd><dt>Commits</dt><dd>{{ v.commits }}</dd><dt>Branch</dt><dd>{{ v.branch }}</dd></dl>
+<p class="sm">Add files one at a time: a save is limited to 1.5 MB.</p></aside></div></div>
+</fieldset>{{ turnbar(v, tab, '', '', editable, 1) }}{% if editable %}<p class="meta">Next: <a href="/staff/reports/{{ v.id }}/first">Chapter 1, the first pass</a>.</p>{% endif %}</form></div>{% endblock %}

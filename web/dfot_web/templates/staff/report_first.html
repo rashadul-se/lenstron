@@ -1,43 +1,37 @@
-{% extends "staff/base.html" %}{% from "staff/report_macros.html" import csrf, flashbox, workspace, gitbar, dropdown, likert, actionbar with context %}
-{% block title %}First pass{% endblock %}
-{% block content %}{% set w = v.work %}{% set editable = v.state in ('draft', 'changes') %}
-<h1 id="top">{{ w.title }}: first pass</h1>{{ workspace(v, tab) }}{{ flashbox() }}
+{% extends "staff/base.html" %}{% from "staff/report_macros.html" import csrf, flashbox, workspace, gitbar, dropdown, likert, chapter, sec, row, turnbar with context %}
+{% block title %}Chapter 1{% endblock %}
+{% block content %}{% set w = v.work %}{% set editable = v.state in ('draft', 'changes') %}<div data-ch="first">
+{{ workspace(v, tab) }}{{ flashbox() }}{{ chapter('Chapter 1', 'First pass', 'Gather the evidence, rate its strength, and write what it shows.') }}
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}{{ gitbar(v) }}
-{% if v.gate.first and editable %}<details class="todo"><summary>{{ v.gate.first|length }} thing(s) left before you can move on</summary><ul class="tight">{% for g in v.gate.first %}<li>{{ g }}</li>{% endfor %}</ul></details>{% endif %}
-<form method="post" class="report" action="/staff/reports/{{ v.id }}/first">{{ csrf() }}<fieldset class="plain"{% if not editable %} disabled{% endif %}>
-<div class="split"><div class="left">
-<h2>Your first-pass finding</h2>
-<label>Summary of the first pass <textarea name="f_summary" rows="3" maxlength="4000">{{ w.first.summary }}</textarea></label>
-<label>Finding: what did the evidence show? <textarea name="f_finding" rows="10" maxlength="50000">{{ w.first.finding }}</textarea></label>
-<label>Validity of the finding <select name="f_validity"><option value="">Choose…</option>{% for x in options.finding_validity %}<option{% if w.first.validity == x %} selected{% endif %}>{{ x }}</option>{% endfor %}</select></label>
-{{ likert('f_strength', w.first.strength, 'Overall strength of the first pass') }}
-
-<h2 id="cards">Evidence cards</h2><p class="sm">One card per claim. Tick the sources that back it from the list on the right.</p>
-<input type="hidden" name="cn" value="{{ w.cards|length }}">
-{% for c in w.cards %}{% set i = loop.index0 %}<div class="cardbox"><h3>Card {{ loop.index }} {% if editable %}<button name="action" value="delcard-{{ i }}" class="secondary">Remove</button>{% endif %}</h3>
-<label>Card title <input name="c{{ i }}_title" maxlength="160" value="{{ c.title }}"></label>
-<div class="cols"><label>Evidence category <select name="c{{ i }}_category"><option value="">Choose…</option>{% for cat in options.categories %}<option{% if c.category == cat %} selected{% endif %}>{{ cat }}</option>{% endfor %}</select></label>
-<label>Link (https) <input name="c{{ i }}_url" maxlength="500" inputmode="url" value="{{ c.url }}"></label></div>
-<label>Summary of the evidence <textarea name="c{{ i }}_evidence" rows="3">{{ c.evidence }}</textarea></label>
-<details class="dd"><summary><span class="ddl">Sources for this card</span><span class="ddv">{{ c.refs|length }} chosen</span></summary><div class="ddbody">
-{% for s in w.sources %}<label class="opt"><input type="checkbox" name="c{{ i }}_refs" value="{{ s.id }}"{% if s.id in c.refs %} checked{% endif %}><span>{{ s.title or 'Untitled source' }} <small>({{ dict(options.source_kinds).get(s.kind, s.kind) }})</small></span></label>{% else %}<p class="sm">Add sources on the right first.</p>{% endfor %}</div></details>
-<label>Findings (up to three, one per line) <textarea name="c{{ i }}_findings" rows="3">{{ c.findings|join('\n') }}</textarea></label>
-<label>Card summary <textarea name="c{{ i }}_summary" rows="2">{{ c.summary }}</textarea></label></div>{% endfor %}
-{% if editable %}<button name="action" value="addcard" class="secondary wide-btn">+ Add an evidence card</button> <a href="/staff/reports/{{ v.id }}/investigate">Investigate a claim to fill a card</a>{% endif %}
-</div>
-<div class="right" id="sources"><h2>Sources</h2>
+{% if v.gate.first and editable %}<details class="todo"><summary>{{ v.gate.first|length }} thing(s) left before you can turn the page</summary><ul class="tight">{% for g in v.gate.first %}<li>{{ g }}</li>{% endfor %}</ul></details>{% endif %}
+<form method="post" action="/staff/reports/{{ v.id }}/first"><fieldset class="plain"{% if not editable %} disabled{% endif %}>{{ csrf() }}
+<div class="book"><div class="page left"><p class="pagelabel">Your finding</p><table class="sheet"><tbody>
+{{ sec('1.1', 'What the evidence shows') }}
+{% call row('Summary', 'f-sum') %}<textarea id="f-sum" name="f_summary" rows="3" maxlength="4000">{{ w.first.summary }}</textarea>{% endcall %}
+{% call row('Finding', 'f-find', 'Write it plainly; you rewrite it in chapter 2') %}<textarea id="f-find" name="f_finding" rows="9" maxlength="50000">{{ w.first.finding }}</textarea>{% endcall %}
+{% call row('Validity', 'f-val') %}<select id="f-val" name="f_validity"><option value="">Choose…</option>{% for x in options.finding_validity %}<option{% if w.first.validity == x %} selected{% endif %}>{{ x }}</option>{% endfor %}</select>{% endcall %}
+{% call row('Overall strength') %}{{ likert('f_strength', w.first.strength, 'How strong is the first pass?') }}{% endcall %}
+{{ sec('1.2', 'Evidence cards') }}<input type="hidden" name="cn" value="{{ w.cards|length }}">
+{% for c in w.cards %}{% set i = loop.index0 %}{% call row('Card ' ~ loop.index, '', 'One claim, one card') %}<div class="inner"><label>Title<input name="c{{ i }}_title" maxlength="160" value="{{ c.title }}"></label>
+<label>Category<select name="c{{ i }}_category"><option value="">Choose…</option>{% for cat in options.categories %}<option{% if c.category == cat %} selected{% endif %}>{{ cat }}</option>{% endfor %}</select></label>
+<label>Link (https)<input name="c{{ i }}_url" maxlength="500" inputmode="url" value="{{ c.url }}"></label></div>
+<label>What the evidence says<textarea name="c{{ i }}_evidence" rows="2">{{ c.evidence }}</textarea></label>
+<details class="dd"><summary><span class="ddl">Sources for this card</span><span class="ddv">{{ c.refs|length }} chosen</span></summary><div class="ddbody">{% for s in w.sources %}<label class="opt"><input type="checkbox" name="c{{ i }}_refs" value="{{ s.id }}"{% if s.id in c.refs %} checked{% endif %}><span>{{ s.title or 'Untitled source' }} <small>({{ dict(options.source_kinds).get(s.kind, s.kind) }})</small></span></label>{% else %}<p class="sm">Add sources in the box on the right first.</p>{% endfor %}</div></details>
+<label>Findings (up to three, one per line)<textarea name="c{{ i }}_findings" rows="2">{{ c.findings|join('\n') }}</textarea></label><label>Card summary<input name="c{{ i }}_summary" maxlength="300" value="{{ c.summary }}"></label>
+{% if editable %}<button name="action" value="delcard-{{ i }}" class="secondary stop">Remove card {{ loop.index }}</button>{% endif %}{% endcall %}{% endfor %}
+{% if editable %}{% call row('More') %}<button name="action" value="addcard" class="secondary">+ Add an evidence card</button> <a class="btn secondary" href="/staff/reports/{{ v.id }}/investigate">Investigate a claim</a>{% endcall %}{% endif %}
+</tbody></table></div>
+<div class="page right" id="sources"><p class="pagelabel">The evidence box: your sources</p>
 {% set st = [] %}{% for s in w.sources %}{% if s.strength|int > 0 %}{% set _ = st.append(s.strength|int) %}{% endif %}{% endfor %}
-<p class="sm">Average source strength: <meter min="0" max="5" low="2" high="3.5" optimum="5" value="{{ (st|sum / st|length) if st else 0 }}"></meter> {{ ((st|sum / st|length)|round(1)) if st else 'none rated' }}</p>
-<input type="hidden" name="sn" value="{{ w.sources|length }}">
-{% for s in w.sources %}{% set i = loop.index0 %}<div class="cardbox src"><input type="hidden" name="s{{ i }}_id" value="{{ s.id }}"><h3>Source {{ loop.index }} {% if editable %}<button name="action" value="delsource-{{ i }}" class="secondary">Remove</button>{% endif %}</h3>
-<div class="cols"><label>Kind <select name="s{{ i }}_kind">{% for k, label in options.source_kinds %}<option value="{{ k }}"{% if s.kind == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
-<label>Privacy mode <select name="s{{ i }}_privacy">{% for k, label in options.privacy %}<option value="{{ k }}"{% if s.privacy == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label></div>
-<label>Title or description <input name="s{{ i }}_title" maxlength="200" value="{{ s.title }}"></label>
-<label>Author or organisation <input name="s{{ i }}_author" maxlength="200" value="{{ s.author }}"></label>
-<div class="cols"><label>Year (or date) <input name="s{{ i }}_year" maxlength="24" value="{{ s.year }}"></label><label>Publisher, journal or site <input name="s{{ i }}_container" maxlength="200" value="{{ s.container }}"></label></div>
-<div class="cols"><label>Volume, pages or format <input name="s{{ i }}_detail" maxlength="100" value="{{ s.detail }}"></label><label>Link (https) <input name="s{{ i }}_url" maxlength="500" inputmode="url" value="{{ s.url }}"></label></div>
-<input type="hidden" name="s{{ i }}_accessed" value="{{ s.accessed }}"><label>Note for the editors <input name="s{{ i }}_note" maxlength="500" value="{{ s.note }}"></label>
-{{ likert('s' ~ i ~ '_strength', s.strength, 'Strength of this source') }}</div>{% endfor %}
-{% if editable %}<button name="action" value="addsource" class="secondary wide-btn">+ Add a source</button>{% endif %}
-<p class="sm"><b>Public:</b> cited in full in the published reference list. <b>Friendly:</b> cited without names or links. <b>Private:</b> never listed; only the editors see it.</p></div></div>
-</fieldset>{{ actionbar(v, tab, 'second pass', editable) }}</form>{% endblock %}
+<p class="sm">Average strength <meter min="0" max="5" low="2" high="3.5" optimum="5" value="{{ (st|sum / st|length) if st else 0 }}"></meter> {{ ((st|sum / st|length)|round(1)) if st else 'none rated' }}</p><input type="hidden" name="sn" value="{{ w.sources|length }}">
+{% for s in w.sources %}{% set i = loop.index0 %}<div class="evbox item"><input type="hidden" name="s{{ i }}_id" value="{{ s.id }}"><input type="hidden" name="s{{ i }}_accessed" value="{{ s.accessed }}">
+<div class="inner"><label>Kind<select name="s{{ i }}_kind">{% for k, label in options.source_kinds %}<option value="{{ k }}"{% if s.kind == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+<label>Privacy<select name="s{{ i }}_privacy">{% for k, label in options.privacy %}<option value="{{ k }}"{% if s.privacy == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label></div>
+<label>Title or description<input name="s{{ i }}_title" maxlength="200" value="{{ s.title }}"></label><label>Author or organisation<input name="s{{ i }}_author" maxlength="200" value="{{ s.author }}"></label>
+<div class="inner"><label>Year<input name="s{{ i }}_year" maxlength="24" value="{{ s.year }}"></label><label>Publisher, journal or site<input name="s{{ i }}_container" maxlength="200" value="{{ s.container }}"></label>
+<label>Volume, pages, format<input name="s{{ i }}_detail" maxlength="100" value="{{ s.detail }}"></label><label>Link (https)<input name="s{{ i }}_url" maxlength="500" inputmode="url" value="{{ s.url }}"></label></div>
+<label>Note for the editors<input name="s{{ i }}_note" maxlength="500" value="{{ s.note }}"></label>{{ likert('s' ~ i ~ '_strength', s.strength, 'Strength of source ' ~ loop.index) }}
+{% if editable %}<button name="action" value="delsource-{{ i }}" class="secondary stop">Remove source {{ loop.index }}</button>{% endif %}</div>{% endfor %}
+{% if editable %}<button name="action" value="addsource" class="secondary">+ Add a source</button>{% endif %}
+<p class="sm"><b>Public</b>: cited in full. <b>Friendly</b>: cited without names or links. <b>Private</b>: never listed.</p></div></div>
+</fieldset>{{ turnbar(v, tab, '/staff/reports/' ~ v.id, 'chapter 2', editable, 2) }}</form></div>{% endblock %}

@@ -1,0 +1,3 @@
+{% set pu = pulse() %}{% if pu %}<aside class="pulse b-{{ pu.band.split(' ')[0] }}" aria-label="Impression score and readers"><div class="score">{{ pu.score if pu.score is not none else '–' }}</div><div class="band">Impression score · {{ pu.band }}</div>
+<p class="note">{{ pu.note }}{% if pu.score is not none %} Average of {{ pu.reports }} decided report{{ 's' if pu.reports != 1 }} in the last {{ pu.window_days }} days.{% endif %}</p>
+<div class="readers"><span><b>{{ pu.readers.today }}</b>readers today</span><span><b>{{ pu.readers.week }}</b>this week</span><span><b>{{ pu.readers.month }}</b>this month</span></div><p class="note">Readers are anonymous story views.</p></aside>{% endif %}

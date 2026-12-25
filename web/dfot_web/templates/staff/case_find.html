@@ -1,0 +1,5 @@
+{% extends "staff/base.html" %}{% from "staff/report_macros.html" import flashbox with context %}
+{% block title %}Case file{% endblock %}
+{% block content %}<div data-ch="second">{{ flashbox() }}<h1>Case file</h1><p class="meta">The historical log of any case or request token, from the first commit to the final result, and the real faces behind the story.</p>
+<form method="get" action="/staff/case" class="filters"><label>Case number or request token<input name="id" placeholder="r-1a2b3c4d5e or q-1a2b3c4d5e" maxlength="14" pattern="[rq]-[0-9a-f]{10}" required></label><button>Open the case file</button></form>
+<p class="sm">Case numbers (r-…) are shown on every case; request tokens (q-…) are in the Newsroom tab. Reporters can open their own cases; request tokens need the editors' newsroom access.</p></div>{% endblock %}

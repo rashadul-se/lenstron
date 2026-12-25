@@ -3,11 +3,12 @@
 {% macro workspace(v, tab) %}{% set names = [('basics', 'Basics'), ('first', 'First pass'), ('second', 'Second pass'), ('third', 'Third pass'), ('conclusion', 'Conclusion'), ('submission', 'Submission')] %}
 {% set done = v.stages.values()|select('equalto', 'done')|list|length %}
 <nav class="stepper" aria-label="Investigation progress"><ol>{% for key, label in names %}{% set st = v.stages[key] %}
-<li class="{{ st }}{% if key == tab %} here{% endif %}">{% if st == 'locked' %}<span aria-disabled="true"><i>{{ loop.index }}</i><b>{{ label }}</b><small>locked</small></span>
+<li data-ch="{{ key }}" class="{{ st }}{% if key == tab %} here{% endif %}">{% if st == 'locked' %}<span aria-disabled="true"><i>{{ loop.index }}</i><b>{{ label }}</b><small>locked</small></span>
 {% else %}<a href="/staff/reports/{{ v.id }}{{ '' if key == 'basics' else '/' ~ key }}"{% if key == tab %} aria-current="page"{% endif %}><i>{{ '✔' if st == 'done' else loop.index }}</i><b>{{ label }}</b><small>{{ st }}</small></a>{% endif %}</li>{% endfor %}</ol>
 <p class="sm"><progress max="4" value="{{ done }}"></progress> {{ done }} of 4 passes committed</p></nav>
 <nav class="toolbar" aria-label="Report tools"><a href="/staff/reports">&larr; All reports</a>
-<a href="/staff/reports/{{ v.id }}/history"{% if tab == 'history' %} aria-current="page"{% endif %}>History (git)</a>
+<a href="/staff/reports/{{ v.id }}/history"{% if tab == 'history' %} aria-current="page"{% endif %}>Commits (git)</a>
+<a href="/staff/case/{{ v.id }}">Case file</a>
 <a href="/staff/reports/{{ v.id }}/investigate"{% if tab == 'investigate' %} aria-current="page"{% endif %}>Investigate</a>
 <a href="/staff/reports/{{ v.id }}/preview"{% if tab == 'preview' %} aria-current="page"{% endif %}>Preview</a></nav>{% endmacro %}
 {% macro subnav(v, tab) %}{{ workspace(v, tab) }}{% endmacro %}
@@ -36,3 +37,18 @@
 <h3>Sources</h3>{% for s in w.sources %}<p class="src"><b>{{ s.title or 'Untitled source' }}</b><br><span class="sm">{{ dict(options.source_kinds).get(s.kind, s.kind) }} · {{ s.privacy }}</span><br><meter min="0" max="5" low="2" high="3.5" optimum="5" value="{{ s.strength }}"></meter> {{ s.strength }} of 5</p>{% else %}<p class="sm">No sources yet.</p>{% endfor %}</aside>{% endmacro %}
 {% macro actionbar(v, tab, next_label, editable) %}{% if editable %}<div class="actionbar"><button name="action" value="save" class="secondary">Save</button>
 {% if next_label %}<label class="commitline">Commit line <input name="message" maxlength="400" placeholder="One line on what this pass found" autocomplete="off"></label><button name="action" value="advance">Commit and move to {{ next_label }}</button>{% endif %}</div>{% endif %}{% endmacro %}
+
+{# ---- the book: a chapter, a sheet table, an evidence box, a turn bar ---- #}
+{% macro chapter(no, title, tagline) %}<header class="chapter"><p class="chno">{{ no }}</p><h1 id="top">{{ title }}</h1><p class="tag2">{{ tagline }}</p></header>{% endmacro %}
+{% macro sec(no, title) %}<tr class="sec"><th colspan="2"><span class="secno">{{ no }}</span>{{ title }}</th></tr>{% endmacro %}
+{% macro row(label, id='', hint='') %}<tr><th scope="row"><label{% if id %} for="{{ id }}"{% endif %}>{{ label }}</label>{% if hint %}<span class="hint">{{ hint }}</span>{% endif %}</th><td>{{ caller() }}</td></tr>{% endmacro %}
+{% macro turnbar(v, tab, prev_url, next_label, editable, page) %}<div class="turnbar"><span class="pageno">Page {{ page }} of 7</span>
+{% if prev_url %}<a class="btn secondary turn prev" href="{{ prev_url }}">Back a chapter</a>{% endif %}
+{% if editable %}<button name="action" value="save" class="secondary">Save</button>
+{% if next_label %}<label>Commit line<select name="preset"><option value="">Pick a line…</option>{% for p in options.presets[tab] %}<option>{{ p }}</option>{% endfor %}</select></label>
+<label>or write your own<input name="message" maxlength="400" autocomplete="off"></label><button name="action" value="advance" class="turn">Commit, turn to {{ next_label }}</button>{% endif %}{% endif %}</div>{% endmacro %}
+{% macro evidence_box(v, title='The evidence box') %}{% set w = v.work %}<aside class="evbox"><p class="pagelabel">{{ title }}</p>
+<h2>First-pass report</h2><dl><dt>Validity</dt><dd>{{ w.first.validity or 'not chosen' }}</dd><dt>Strength</dt><dd><meter min="0" max="5" low="2" high="3.5" optimum="5" value="{{ w.first.strength }}"></meter> {{ w.first.strength or 0 }}/5</dd></dl>
+{% if w.first.summary %}<p>{{ w.first.summary }}</p>{% endif %}{% if w.first.finding %}<details><summary>The finding</summary><p>{{ w.first.finding }}</p></details>{% endif %}
+<h2>Sources ({{ w.sources|length }})</h2>{% for s in w.sources %}<div class="item"><b>{{ s.title or 'Untitled source' }}</b><span class="sm">{{ dict(options.source_kinds).get(s.kind, s.kind) }} · {{ s.privacy }}</span><br><meter min="0" max="5" low="2" high="3.5" optimum="5" value="{{ s.strength }}"></meter> {{ s.strength }}/5</div>{% else %}<p class="sm">No sources yet.</p>{% endfor %}
+<h2>Evidence cards ({{ w.cards|length }})</h2>{% for c in w.cards if c.title or c.evidence %}<div class="item"><b>{{ c.title or c.category or 'Card' }}</b>{{ c.evidence[:140] }}{% if c.evidence|length > 140 %}…{% endif %}</div>{% endfor %}</aside>{% endmacro %}

@@ -1,7 +1,7 @@
-{% extends "staff/base.html" %}{% from "staff/report_macros.html" import csrf, flashbox with context %}
+{% extends "staff/base.html" %}{% from "staff/report_macros.html" import csrf, flashbox with context %}{% from "staff/_timing.html" import timing_bar with context %}
 {% block title %}Decide{% endblock %}
 {% block content %}{% set d = p.doc %}{% set desk = p.desk %}
-<h1>{{ d.title }}</h1>{{ flashbox() }}
+<div class="pagehead"><div><h1>{{ d.title }}</h1></div>{% include "staff/_pulse.html" %}</div>{{ flashbox() }}{{ timing_bar(p.timing) }}
 <p><a class="btn secondary" href="/staff/decision/{{ p.id }}/readers">Preview as readers</a></p>
 <p class="meta"><span class="badge {{ p.state }}">{{ p.state }}</span> by {{ p.owner_name }} &middot; {{ d.section }} &middot; version {{ p.submission.n }} &middot; commit <code>{{ p.submission.hash[:8] }}</code> on {{ p.submission.branch }}
 &middot; {% if p.integrity.ok %}<span class="clean">history verified ({{ p.integrity.checked }} commits)</span>{% else %}<span class="dirty">HISTORY FAILED ITS INTEGRITY CHECK</span>{% endif %}
@@ -58,6 +58,10 @@
 <p><strong>Reporter's competitor analysis:</strong> {{ d.second.competitors|join(', ') or 'none given' }}: {{ d.second.notes }}</p>
 <label>Notes on media coverage and public reaction <textarea name="mass_notes" rows="3">{{ desk.mass_notes }}</textarea></label></fieldset>
 
+<fieldset><legend>Originality vetting</legend>{% if p.originality %}<p><span class="vet {{ 'p1' if p.originality.tag == 1 else 'z0' if p.originality.tag == 0 else 'm1' }}">{{ '+1' if p.originality.tag == 1 else '0' if p.originality.tag == 0 else '−1' }}</span> <b>{{ p.originality.label }}</b> · {{ (p.originality.overlap * 100)|round|int }}% of this report's wording appears in other reports.</p>
+{% for w in p.originality.with %}<p class="sm"><span class="vet {{ 'p1' if w.tag == 1 else 'z0' if w.tag == 0 else 'm1' }}">{{ '+1' if w.tag == 1 else '0' if w.tag == 0 else '−1' }}</span> {{ w.title }}: {{ (w.overlap * 100)|round|int }}% overlap, {{ 'credited in the sources' if w.credited else 'not credited' }}</p>{% endfor %}
+<p class="sm">A screening aid, not a legal finding. A −1 holds publication until the copyright check is answered: confirm permission or ask for the overlap to be removed. <a href="/staff/case/{{ p.id }}">Open the case file</a>.</p>{% else %}<p class="sm">Not vetted.</p>{% endif %}</fieldset>
+
 <fieldset><legend>Polls review</legend>{% if d.requests.poll_question %}<p><strong>{{ d.requests.poll_question }}</strong></p><ul class="tight">{% for o in d.requests.poll_options %}<li>{{ o }}</li>{% endfor %}</ul><p class="sm">The poll goes live with the article; readers vote once.</p>{% else %}<p class="sm">The reporter did not ask for a poll.</p>{% endif %}
 {% if p.focus_group %}<p><strong>Focused group:</strong></p><ul class="tight">{% for name in p.focus_group %}{% set sent = (p.outreach|selectattr('name', 'equalto', name)|list|first) %}<li>{{ name }}: {% if sent %}letter {{ sent.status|replace('_', ' ') }}{% else %}not invited yet{% endif %}</li>{% endfor %}</ul>{% endif %}</fieldset>
 
@@ -83,7 +87,8 @@
 
 <fieldset><legend>6 &middot; Decision</legend>
 <label>Rating of the report <select name="rating"><option value="0">Choose…</option>{% for n in range(1, 6) %}<option value="{{ n }}"{% if desk.rating == n %} selected{% endif %}>{{ n }} of 5</option>{% endfor %}</select></label>
-<label>Notes to the reporter (needed to request changes or reject) <textarea name="notes" rows="4">{{ desk.notes }}</textarea></label>
+<label>Quick note to the reporter<select name="note_preset"><option value="">Pick a note (optional)…</option><optgroup label="If you ask for changes">{% for n in options.change_notes %}<option>{{ n }}</option>{% endfor %}</optgroup><optgroup label="If you reject">{% for n in options.reject_notes %}<option>{{ n }}</option>{% endfor %}</optgroup></select></label>
+<label>Or write one (needed to request changes or reject, unless you picked a note) <textarea name="notes" rows="3">{{ desk.notes }}</textarea></label>
 {% if p.can_override %}<label>Administrator override of the risk limit: written reason (at least 20 characters; recorded in the audit log) <input name="override_reason" maxlength="300"></label>{% endif %}
 <button name="action" value="publish">Publish as article</button> <button name="action" value="changes" class="secondary">Request changes</button> <button name="action" value="reject" class="danger">Reject</button>
 <p class="sm">Publishing creates the article with the label and sponsor line, attaches the pictures and poll, files any payout request for approval, then archives the report with its impression score in the reporter's tab.</p></fieldset></form>

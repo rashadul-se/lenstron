@@ -1,0 +1,4 @@
+{% macro timing_bar(t) %}{% if t %}<div class="timing" role="status"><span class="vet {{ 'p1' if t.tag == 1 else 'z0' if t.tag == 0 else 'm1' }}" title="+1 faster, 0 on par, -1 slower than your history">{{ '+1' if t.tag == 1 else '0' if t.tag == 0 else '−1' }}</span>
+<b>{{ t.label }}</b><span>Waited <b>{{ t.waited_text }}</b>{% if t.typical %} · typical <b>{{ t.typical_text }}</b> · delay <b>{{ t.delay_text }}</b>{% endif %}</span>
+<span>Time to decision ≈ <b>{{ t.estimate.minutes|mins }}</b></span>
+<small>= {{ t.estimate.ahead }} ahead × {{ t.estimate.service }} min{{ '' if t.estimate.fitted else ' (default)' }} + {{ t.estimate.decision }} min to choose among {{ t.estimate.open_checks }} open item{{ 's' if t.estimate.open_checks != 1 }}. T = L×S + a + b·log₂(n+1): queue length times service time (Little 1961), plus Hick–Hyman choice time (Hick 1952; Hyman 1953).</small></div>{% endif %}{% endmacro %}

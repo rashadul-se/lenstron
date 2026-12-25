@@ -1,16 +1,19 @@
-{% extends "staff/base.html" %}{% from "staff/report_macros.html" import csrf, flashbox, workspace, gitbar, dropdown, actionbar with context %}
-{% block title %}Third pass{% endblock %}
-{% block content %}{% set w = v.work %}{% set editable = v.state in ('draft', 'changes') %}
-<h1 id="top">{{ w.title }}: third pass</h1>{{ workspace(v, tab) }}{{ flashbox() }}
+{% extends "staff/base.html" %}{% from "staff/report_macros.html" import csrf, flashbox, workspace, gitbar, dropdown, chapter, sec, row, turnbar, evidence_box with context %}
+{% block title %}Chapter 3{% endblock %}
+{% block content %}{% set w = v.work %}{% set editable = v.state in ('draft', 'changes') %}<div data-ch="third">
+{{ workspace(v, tab) }}{{ flashbox() }}{{ chapter('Chapter 3', 'Third pass', 'Step back: what does the story mean, and which ideas explain it?') }}
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}{{ gitbar(v) }}
-{% if v.gate.third and editable %}<details class="todo"><summary>{{ v.gate.third|length }} thing(s) left before you can move on</summary><ul class="tight">{% for g in v.gate.third %}<li>{{ g }}</li>{% endfor %}</ul></details>{% endif %}
-<form method="post" class="report" action="/staff/reports/{{ v.id }}/third">{{ csrf() }}<fieldset class="plain"{% if not editable %} disabled{% endif %}>
-<div class="split"><div class="left"><h2>Perspectives and theories</h2>
-{{ dropdown('impact', 'Impact (textbook perspectives)', options.impact|list + w.custom.impact, w.third.impact) }}
-{{ dropdown('media_theory', 'Mass media theory', options.media_theory|list + w.custom.media_theory, w.third.media_theory) }}
-{{ dropdown('crisis_theory', 'Crisis theory', options.crisis_theory|list + w.custom.crisis_theory, w.third.crisis_theory) }}
-{{ dropdown('crim_theory', 'Criminology and penology theory', options.crim_theory|list + w.custom.crim_theory, w.third.crim_theory) }}
-<h2>Summarise</h2><label>Third-pass summary: what do these perspectives add to the report? <textarea name="summary" rows="8" maxlength="4000">{{ w.third.summary }}</textarea></label></div>
-<div class="right"><aside class="refpanel"><h2>So far</h2><h3>First pass</h3><p>{{ w.first.summary }}</p><p><span class="pill">{{ w.first.validity }}</span> strength {{ w.first.strength }} of 5</p>
-<h3>Second pass</h3><p class="sm">Competitors: {{ w.second.competitors|join(', ') or 'none' }}</p><p class="sm">Compared: {{ w.second.compare|join(', ') or 'none' }}</p><p class="sm">Contrasted: {{ w.second.contrast|join(', ') or 'none' }}</p>
-<h3>Report text</h3><p class="sm">{{ w.body[:400] }}{% if w.body|length > 400 %}…{% endif %}</p></aside></div></div></fieldset>{{ actionbar(v, tab, 'the conclusion', editable) }}</form>{% endblock %}
+{% if v.gate.third and editable %}<details class="todo"><summary>{{ v.gate.third|length }} thing(s) left before you can turn the page</summary><ul class="tight">{% for g in v.gate.third %}<li>{{ g }}</li>{% endfor %}</ul></details>{% endif %}
+<form method="post" action="/staff/reports/{{ v.id }}/third"><fieldset class="plain"{% if not editable %} disabled{% endif %}>{{ csrf() }}
+<div class="book"><div class="page left"><p class="pagelabel">Perspectives</p><table class="sheet"><tbody>
+{{ sec('3.1', 'Impact and theory') }}
+{% call row('Impact', '', 'Textbook perspectives') %}{{ dropdown('impact', 'Impact', options.impact|list + w.custom.impact, w.third.impact) }}{% endcall %}
+{% call row('Mass media theory') %}{{ dropdown('media_theory', 'Mass media', options.media_theory|list + w.custom.media_theory, w.third.media_theory) }}{% endcall %}
+{% call row('Crisis theory') %}{{ dropdown('crisis_theory', 'Crisis', options.crisis_theory|list + w.custom.crisis_theory, w.third.crisis_theory) }}{% endcall %}
+{% call row('Criminology and penology') %}{{ dropdown('crim_theory', 'Criminology and penology', options.crim_theory|list + w.custom.crim_theory, w.third.crim_theory) }}{% endcall %}
+{{ sec('3.2', 'Summary') }}
+{% call row('What the theories add', 't-sum') %}<textarea id="t-sum" name="summary" rows="7" maxlength="4000">{{ w.third.summary }}</textarea>{% endcall %}
+</tbody></table></div><div class="page right">{{ evidence_box(v, 'The evidence box: so far') }}
+<aside class="evbox"><h2>Second pass</h2><dl><dt>Competitors</dt><dd>{{ w.second.competitors|join(', ') or 'none' }}</dd><dt>Compared</dt><dd>{{ w.second.compare|join(', ') or 'none' }}</dd><dt>Contrasted</dt><dd>{{ w.second.contrast|join(', ') or 'none' }}</dd></dl>
+<details><summary>Your report text</summary><p>{{ w.body[:600] }}{% if w.body|length > 600 %}…{% endif %}</p></details></aside></div></div>
+</fieldset>{{ turnbar(v, tab, '/staff/reports/' ~ v.id ~ '/second', 'the conclusion', editable, 4) }}</form></div>{% endblock %}

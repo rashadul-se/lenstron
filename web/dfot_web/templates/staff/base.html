@@ -11,7 +11,7 @@
 {% macro item(href, label, prefix=None) %}<a href="{{ href }}"{% if request.path == href or (prefix and request.path.startswith(prefix)) %} aria-current="page"{% endif %}>{{ label }}</a>{% endmacro %}
 <p class="sidehead">Newsroom</p>{{ item('/staff', 'Dashboard') }}{{ item('/staff/article/new', 'New story') }}
 <p class="sidehead">Reporter</p>{{ item('/staff/reports', 'Reporter: investigations', '/staff/reports') }}{{ item('/staff/payouts', 'Payouts') }}{{ item('/staff/import', 'Import URL') }}{{ item('/staff/payload', 'XML payload') }}
-<p class="sidehead">Editors</p>{{ item('/staff/newsroom', 'Newsroom', '/staff/newsroom') }}{{ item('/staff/decision', 'Decision', '/staff/decision') }}{{ item('/staff/analytics', 'Analytics') }}
+<p class="sidehead">Editors</p>{{ item('/staff/newsroom', 'Newsroom', '/staff/newsroom') }}{{ item('/staff/decision', 'Decision', '/staff/decision') }}{{ item('/staff/analytics', 'Analytics') }}{{ item('/staff/employees', 'Employees', '/staff/employees') }}{{ item('/staff/case', 'Case file', '/staff/case') }}
 <p class="sidehead">Admin</p>{{ item('/staff/users', 'Users') }}{{ item('/staff/audit', 'Audit log') }}
 <p class="sidehead">Site</p><a href="/">Read the newspaper</a></nav></aside>
 </div>

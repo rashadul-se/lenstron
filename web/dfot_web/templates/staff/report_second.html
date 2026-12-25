@@ -1,19 +1,18 @@
-{% extends "staff/base.html" %}{% from "staff/report_macros.html" import csrf, flashbox, workspace, gitbar, dropdown, firstpass_panel, actionbar with context %}
-{% block title %}Second pass{% endblock %}
-{% block content %}{% set w = v.work %}{% set editable = v.state in ('draft', 'changes') %}
-<h1 id="top">{{ w.title }}: second pass</h1>{{ workspace(v, tab) }}{{ flashbox() }}
+{% extends "staff/base.html" %}{% from "staff/report_macros.html" import csrf, flashbox, workspace, gitbar, dropdown, chapter, sec, row, turnbar, evidence_box with context %}
+{% block title %}Chapter 2{% endblock %}
+{% block content %}{% set w = v.work %}{% set editable = v.state in ('draft', 'changes') %}<div data-ch="second">
+{{ workspace(v, tab) }}{{ flashbox() }}{{ chapter('Chapter 2', 'Second pass', 'See what the competitors did, then rewrite your report with the evidence beside you.') }}
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}{{ gitbar(v) }}
-{% if v.gate.second and editable %}<details class="todo"><summary>{{ v.gate.second|length }} thing(s) left before you can move on</summary><ul class="tight">{% for g in v.gate.second %}<li>{{ g }}</li>{% endfor %}</ul></details>{% endif %}
-<form method="post" class="report" action="/staff/reports/{{ v.id }}/second">{{ csrf() }}<fieldset class="plain"{% if not editable %} disabled{% endif %}>
-<div class="split"><div class="left">
-<h2>Competitors, compare and contrast</h2>
-{{ dropdown('competitors', 'Who else covered this story?', options.competitors|list + w.custom.competitors, w.second.competitors, 'Your own additions are kept for your next reports.') }}
-{{ dropdown('compare', 'What do we compare? (what is alike)', options.compare|list + w.custom.compare, w.second.compare) }}
-{{ dropdown('contrast', 'What do we contrast? (what differs)', options.contrast|list + w.custom.contrast, w.second.contrast) }}
-<label>Notes on the competitors <textarea name="notes" rows="4" maxlength="4000">{{ w.second.notes }}</textarea></label>
-<h2>Rewrite the report</h2>
-<p class="sm">Rewrite your first-pass finding as the report, using what the competitors did and did not do. The first-pass report stays on the right (below the form on a phone).</p>
-<label>Report text <textarea name="body" rows="20" maxlength="50000">{{ w.body }}</textarea></label>
-<details class="help"><summary>Formatting guide</summary><p><code># Heading</code> &nbsp; <code>## Subheading</code> &nbsp; <code>**bold**</code> &nbsp; <code>*italic*</code> &nbsp; <code>- bullet</code> &nbsp; <code>1. numbered</code> &nbsp; <code>&gt; quote</code> &nbsp; <code>---</code> line &nbsp; <code>[text](https://link)</code></p>
-<p class="sm">Raw HTML is never run. The published article keeps the words and drops the marks. <button name="action" value="preview" class="secondary">Save and preview</button></p></details></div>
-<div class="right">{{ firstpass_panel(v) }}</div></div></fieldset>{{ actionbar(v, tab, 'third pass', editable) }}</form>{% endblock %}
+{% if v.gate.second and editable %}<details class="todo"><summary>{{ v.gate.second|length }} thing(s) left before you can turn the page</summary><ul class="tight">{% for g in v.gate.second %}<li>{{ g }}</li>{% endfor %}</ul></details>{% endif %}
+<form method="post" action="/staff/reports/{{ v.id }}/second"><fieldset class="plain"{% if not editable %} disabled{% endif %}>{{ csrf() }}
+<div class="book"><div class="page left"><p class="pagelabel">Rewrite the report</p><table class="sheet"><tbody>
+{{ sec('2.1', 'Competitors') }}
+{% call row('Who else covered it?') %}{{ dropdown('competitors', 'Competitors', options.competitors|list + w.custom.competitors, w.second.competitors, 'Your own additions are kept for your next reports.') }}{% endcall %}
+{% call row('Compare', '', 'What is alike') %}{{ dropdown('compare', 'Compare', options.compare|list + w.custom.compare, w.second.compare) }}{% endcall %}
+{% call row('Contrast', '', 'What differs') %}{{ dropdown('contrast', 'Contrast', options.contrast|list + w.custom.contrast, w.second.contrast) }}{% endcall %}
+{% call row('Notes', 's2-notes') %}<textarea id="s2-notes" name="notes" rows="3" maxlength="4000">{{ w.second.notes }}</textarea>{% endcall %}
+{{ sec('2.2', 'The rewrite') }}
+{% call row('Report text', 's2-body', 'Marks: # heading, **bold**, *italic*, - bullet, > quote, [text](https://link)') %}<textarea id="s2-body" name="body" rows="22" maxlength="50000" class="writing">{{ w.body }}</textarea>
+<p><button name="action" value="preview" class="secondary">Save and preview</button></p>{% endcall %}
+</tbody></table></div><div class="page right">{{ evidence_box(v, 'The evidence box: your first pass') }}</div></div>
+</fieldset>{{ turnbar(v, tab, '/staff/reports/' ~ v.id ~ '/first', 'chapter 3', editable, 3) }}</form></div>{% endblock %}

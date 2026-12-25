@@ -35,7 +35,7 @@ def _int(name: str, default: int, low: int, high: int) -> int:
         return default
 
 
-from . import extras, newsroom, reports
+from . import extras, newsroom, pulse, reports
 
 
 def create_app(db_path: str | None = None, master: str | None = None, service_secret: str | None = None, previous: tuple = ()) -> Flask:
@@ -50,6 +50,7 @@ def create_app(db_path: str | None = None, master: str | None = None, service_se
     extras.register(app, db, vault)
     reports.register(app, db, vault)
     newsroom.register(app, db, vault)
+    pulse.register(app, db, vault)
     signer = ServiceSigner(service_secret or os.environ["SERVICE_SECRET"])
     log.info("store ready", extra={"fields": {"vectors_loaded": articles.load_index()}})
     app.extensions["store"] = {"db": db, "articles": articles, "users": users, "audit": audit, "index": index}

@@ -19,7 +19,7 @@ def _now() -> str:
 def register(app, db, vault):
     with db.transaction() as c:
         c.execute("CREATE TABLE IF NOT EXISTS nr_request(id TEXT PRIMARY KEY, kind TEXT NOT NULL, case_id TEXT, reporter INTEGER, arrived TEXT NOT NULL, state TEXT NOT NULL,"
-                  " category TEXT NOT NULL DEFAULT '', responded TEXT, published TEXT, serial INTEGER, slug TEXT, data BLOB NOT NULL)")
+                  " category TEXT NOT NULL DEFAULT '', responded TEXT, published TEXT, serial INTEGER, slug TEXT, data BLOB NOT NULL, decided TEXT)")
         c.execute("CREATE INDEX IF NOT EXISTS ix_nr_state ON nr_request(state, arrived DESC)")
         c.execute("CREATE INDEX IF NOT EXISTS ix_nr_case ON nr_request(case_id)")
 
@@ -28,7 +28,7 @@ def register(app, db, vault):
 
     def row(r):
         return {"id": r["id"], "kind": r["kind"], "case_id": r["case_id"], "reporter": r["reporter"], "arrived": r["arrived"], "state": r["state"], "category": r["category"],
-                "responded": r["responded"], "published": r["published"], "serial": r["serial"], "slug": r["slug"], "data": json.loads(vault.open("doc", r["data"], f"nr:{r['id']}"))}
+                "responded": r["responded"], "published": r["published"], "serial": r["serial"], "slug": r["slug"], "decided": r["decided"], "data": json.loads(vault.open("doc", r["data"], f"nr:{r['id']}"))}
 
     def body():
         d = request.get_json(silent=True, force=True)
@@ -81,7 +81,7 @@ def register(app, db, vault):
             if "expect_state" in d and r["state"] not in d["expect_state"]:
                 return jsonify(error="already changed"), 409
             sets, args = [], []
-            for key in ("state", "case_id", "category", "responded", "published", "slug", "arrived"):
+            for key in ("state", "case_id", "category", "responded", "published", "slug", "arrived", "decided"):
                 if key in d:
                     if key == "state" and d[key] not in STATES:
                         return jsonify(error="unknown state"), 400

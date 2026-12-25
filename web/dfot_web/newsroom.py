@@ -43,7 +43,7 @@ def add_newsroom(bp, signed_in, api, flash, failed):
         f = request.form
         back = "/staff/newsroom?tab=" + {"pull": "requests", "push": "response", "publish": "publish", "hold": f.get("tab", "requests"), "release": f.get("tab", "requests"), "decline": f.get("tab", "requests")}[action]
         try:
-            res = api("POST", f"/v1/staff/newsroom/requests/{qid}/{action}", {"reason": f.get("reason", ""), "override_reason": f.get("override_reason", "")})
+            res = api("POST", f"/v1/staff/newsroom/requests/{qid}/{action}", {"reason": f.get("reason", "").strip() or f.get("preset", ""), "override_reason": f.get("override_reason", "")})
             if action == "publish":
                 return flash("/staff/newsroom?tab=history", f"Published. Impression score {res.get('impression')}; the report is archived in the reporter's tab.")
             return flash(back, res.get("message", "Done."))

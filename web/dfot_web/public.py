@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 
 from .extras import add_public
+from .views import ViewCounter
 from flask import Blueprint, Response, abort, render_template, request
 
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{2,90}$")
@@ -46,7 +47,15 @@ def make_public(core, cache, limiter, site):
     def article(slug):
         if not SLUG.match(slug):
             abort(404)
-        return page(f"art:{slug}", lambda: render_template("public/article.html", a=core.article(slug), a_slug=slug, verdict=core._json("GET", f"/v1/public/stream/{slug}")["choice"], x=core._json("GET", f"/v1/public/extras/{slug}")))
+        out = page(f"art:{slug}", lambda: render_template("public/article.html", a=core.article(slug), a_slug=slug, verdict=core._json("GET", f"/v1/public/stream/{slug}")["choice"], x=core._json("GET", f"/v1/public/extras/{slug}")))
+        views.hit(slug)                                            # an anonymous daily total: no identifier of any kind
+        return out
+
+    views = ViewCounter(lambda counts: core._json("POST", "/v1/public/views", {"counts": counts}))
+
+    @bp.record_once
+    def _register_views(state):
+        state.app.extensions["views"] = views
 
     add_public(bp, core)
 

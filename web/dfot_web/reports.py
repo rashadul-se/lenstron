@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import re
 import secrets
 from decimal import Decimal, InvalidOperation
 
@@ -96,7 +97,16 @@ def add_reports(bp, signed_in, core, secure: bool):
                 out = {"error": s.startswith("e:"), "text": s[2:]}
             except (binascii.Error, ValueError, UnicodeDecodeError):
                 out = None
-        return {"flash": out, "options": options()}
+        return {"flash": out, "options": options(), "pulse": get_pulse}
+
+    def get_pulse():
+        """The editors' impression score and reader totals, fetched once per page and only when a template asks for it."""
+        if not hasattr(g, "_pulse"):
+            try:
+                g._pulse = api("GET", "/v1/staff/pulse")
+            except Exception:                                   # reporters have no pulse; a busy core must never break a page
+                g._pulse = None
+        return g._pulse
 
     @bp.after_request
     def _clear_flash(resp):
@@ -113,6 +123,47 @@ def add_reports(bp, signed_in, core, secure: bool):
         return str(e)
 
     add_newsroom(bp, signed_in, api, flash, failed)
+
+    # ---------------- the case file and the employees ----------------
+    @bp.get("/case")
+    @signed_in
+    def case_search():
+        cid = request.args.get("id", "").strip()
+        if not cid:
+            return render_template("staff/case_find.html")
+        if not re.match(r"^[rq]-[0-9a-f]{10}$", cid):
+            return flash(request.referrer and "/staff/reports?tab=history" or "/staff/reports?tab=history", "Enter a case number like r-1a2b3c4d5e or a request token like q-1a2b3c4d5e.", True)
+        return redirect(f"/staff/case/{cid}")
+
+    def case_page(cid, tab):
+        try:
+            tl = api("GET", f"/v1/staff/case/{cid}")
+            fc = api("GET", f"/v1/staff/case/{cid}/faces", params={"kind": request.args.get("kind", "")}) if tab == "faces" else None
+        except Rejected as e:
+            return flash("/staff/reports?tab=history", failed(e), True)
+        return render_template("staff/case_file.html", tl=tl, fc=fc, tab=tab, cid=cid)
+
+    @bp.get("/case/<cid>")
+    @signed_in
+    def case_file(cid):
+        return case_page(cid, "timeline")
+
+    @bp.get("/case/<cid>/faces")
+    @signed_in
+    def case_faces(cid):
+        return case_page(cid, "faces")
+
+    @bp.get("/employees")
+    @signed_in
+    def employees():
+        data = api("GET", "/v1/staff/employees", params={"category": request.args.get("category", ""), "sort": request.args.get("sort", "score")})
+        return render_template("staff/employees.html", d=data)
+
+    @bp.get("/employees/<int:uid>")
+    @signed_in
+    def employee(uid):
+        data = api("GET", f"/v1/staff/employees/{uid}", params={"category": request.args.get("category", ""), "sort": request.args.get("sort", "contribution")})
+        return render_template("staff/employee.html", d=data)
 
     # ---------------- the Reporter tab ----------------
     @bp.get("/reports")
@@ -211,7 +262,7 @@ def add_reports(bp, signed_in, core, secure: bool):
                     api("POST", f"/v1/staff/reports/{rid}/media", {"role": role, "name": up.filename, "data": base64.b64encode(up.read(800_001)).decode()})
             here = f"/staff/reports/{rid}" + ("" if tab == "basics" else f"/{tab}")
             if act == "advance":
-                msg = api("POST", f"/v1/staff/reports/{rid}/advance", {"stage": tab, "message": f.get("message", "")})["message"]
+                msg = api("POST", f"/v1/staff/reports/{rid}/advance", {"stage": tab, "message": f.get("message", "").strip() or f.get("preset", "")})["message"]
                 return flash(f"/staff/reports/{rid}/{NEXT[tab]}", msg)
             if act == "submit":
                 if not f.get("confirm"):
@@ -331,7 +382,7 @@ def add_reports(bp, signed_in, core, secure: bool):
                 n = api("POST", f"/v1/staff/decision/{rid}/outreach", {"action": "focus"})["added"]
                 return flash(back, f"{n} focus-group letter(s) added.")
             if act in ("publish", "changes", "reject"):
-                res = api("POST", f"/v1/staff/decision/{rid}/decide", {"action": act, "notes": f.get("notes", ""), "override_reason": f.get("override_reason", "")})
+                res = api("POST", f"/v1/staff/decision/{rid}/decide", {"action": act, "notes": f.get("notes", "").strip() or f.get("note_preset", ""), "override_reason": f.get("override_reason", "")})
                 text = {"publish": f"Published. Impression score {res.get('impression')}. The report is archived in the reporter's tab.", "changes": "Sent back to the reporter with your notes.",
                         "reject": f"Rejected and archived with impression score {res.get('impression')}."}[act]
                 return flash("/staff/decision", text)

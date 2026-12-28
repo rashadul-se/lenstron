@@ -8,6 +8,7 @@
 <p class="sm"><progress max="4" value="{{ done }}"></progress> {{ done }} of 4 passes committed</p></nav>
 <nav class="toolbar" aria-label="Report tools"><a href="/staff/reports">&larr; All reports</a>
 <a href="/staff/reports/{{ v.id }}/history"{% if tab == 'history' %} aria-current="page"{% endif %}>Commits (git)</a>
+<a href="/staff/reports/{{ v.id }}/photos"{% if tab == 'photos' %} aria-current="page"{% endif %}>Photo journalism</a>
 <a href="/staff/case/{{ v.id }}">Case file</a>
 <a href="/staff/reports/{{ v.id }}/investigate"{% if tab == 'investigate' %} aria-current="page"{% endif %}>Investigate</a>
 <a href="/staff/reports/{{ v.id }}/preview"{% if tab == 'preview' %} aria-current="page"{% endif %}>Preview</a></nav>{% endmacro %}
@@ -45,7 +46,8 @@
 {% macro turnbar(v, tab, prev_url, next_label, editable, page) %}<div class="turnbar"><span class="pageno">Page {{ page }} of 7</span>
 {% if prev_url %}<a class="btn secondary turn prev" href="{{ prev_url }}">Back a chapter</a>{% endif %}
 {% if editable %}<button name="action" value="save" class="secondary">Save</button>
-{% if next_label %}<label>Commit line<select name="preset"><option value="">Pick a line…</option>{% for p in options.presets[tab] %}<option>{{ p }}</option>{% endfor %}</select></label>
+{% if not v.mine %}<label>Commit line (as editor)<select name="preset"><option value="">Pick a line…</option>{% for p in options.presets[tab] %}<option>{{ p }}</option>{% endfor %}</select></label><label>or write your own<input name="message" maxlength="400" autocomplete="off"></label><button name="action" value="coedit_commit" class="go">Commit my edits</button>
+{% elif next_label %}<label>Commit line<select name="preset"><option value="">Pick a line…</option>{% for p in options.presets[tab] %}<option>{{ p }}</option>{% endfor %}</select></label>
 <label>or write your own<input name="message" maxlength="400" autocomplete="off"></label><button name="action" value="advance" class="turn">Commit, turn to {{ next_label }}</button>{% endif %}{% endif %}</div>{% endmacro %}
 {% macro evidence_box(v, title='The evidence box') %}{% set w = v.work %}<aside class="evbox"><p class="pagelabel">{{ title }}</p>
 <h2>First-pass report</h2><dl><dt>Validity</dt><dd>{{ w.first.validity or 'not chosen' }}</dd><dt>Strength</dt><dd><meter min="0" max="5" low="2" high="3.5" optimum="5" value="{{ w.first.strength }}"></meter> {{ w.first.strength or 0 }}/5</dd></dl>

@@ -47,7 +47,7 @@ class Database:
         target = f"file:{self._path}?mode=ro" if readonly else f"file:{self._path}?mode=rwc"
         conn = sqlite3.connect(target, uri=True, check_same_thread=False, isolation_level=None, timeout=self._busy / 1000)
         conn.row_factory = sqlite3.Row
-        pragmas = ["journal_mode=WAL", "synchronous=NORMAL", f"busy_timeout={self._busy}", "foreign_keys=ON", "temp_store=MEMORY",
+        pragmas = ["journal_mode=WAL", "synchronous=NORMAL", f"busy_timeout={self._busy}", "foreign_keys=ON", "secure_delete=ON", "temp_store=MEMORY",
                    f"cache_size=-{self._cache * 1024}", f"mmap_size={self._mmap * 1024 * 1024}", "wal_autocheckpoint=1000"]
         if readonly:
             pragmas = [p for p in pragmas if not p.startswith(("journal_mode", "wal_autocheckpoint"))] + ["query_only=ON"]
@@ -55,6 +55,11 @@ class Database:
             conn.execute(f"PRAGMA {p}")
         self._conns.append(conn)
         return conn
+
+    def checkpoint_truncate(self) -> None:
+        """Moves everything in the write-ahead log into the database file and empties the log, so deleted content leaves no copy behind."""
+        with self._wlock:
+            self._writer.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
     def _migrate(self) -> None:
         with self._wlock:

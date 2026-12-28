@@ -152,3 +152,17 @@ table.sheet,table.sheet tbody,table.sheet tr,table.sheet th,table.sheet td{displ
 @media (min-width:821px) and (max-width:1100px){.shell{grid-template-columns:minmax(0,1fr) 12.5rem;gap:1rem}.book{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)}}
 @media (prefers-reduced-motion:reduce){button,.btn{transition:none}}
 .chno.flush,.pagelabel.flush{margin:0}.chno{margin:0 0 .2rem}
+
+/* Photo journalism: the album, the milestones and the investigation board (same design system, one more chapter colour) */
+:root{--c-photo:#be185d}@media (prefers-color-scheme:dark){:root{--c-photo:#f472b6}}[data-ch=photos]{--chapter:var(--c-photo)}.stepper li[data-ch=photos]{--chapter:var(--c-photo)}
+.photo-row{display:grid;grid-template-columns:7.5rem minmax(0,1fr);gap:.8rem;align-items:start}.photo-row img{width:100%;height:auto;border:6px solid #fff;border-bottom-width:22px;box-shadow:0 3px 10px rgba(0,0,0,.25);transform:rotate(-1.5deg);background:#fff}
+.palette{width:100%;height:1.2rem;border-radius:6px;display:block;margin:.3rem 0}.swatches{display:flex;flex-wrap:wrap;gap:.3rem .8rem;font:.78rem var(--ui);color:var(--muted)}.swatches b{color:var(--ink)}
+.suggest{font:.82rem/1.4 var(--ui);background:var(--box);border-left:4px solid var(--chapter);border-radius:6px;padding:.4rem .6rem;margin:.3rem 0}
+.progressbox{border:2px solid var(--chapter);border-radius:12px;padding:.5rem .9rem;margin:.4rem 0 .8rem;background:var(--paper);font-family:var(--ui)}.progressbox progress{width:100%;height:1.2rem}.progressbox .count{font:800 1.5rem var(--ui);color:var(--chapter)}
+ol.miles{list-style:none;margin:.4rem 0;padding:0;font:.86rem/1.35 var(--ui)}ol.miles li{display:flex;gap:.5rem;padding:.3rem 0;border-bottom:1px solid var(--line)}ol.miles .passno{flex:0 0 auto;font-weight:800;color:var(--muted);min-width:3.4rem}ol.miles li.done .vet{background:var(--ok)}ol.miles .hint{display:block;color:var(--muted);font-size:.78rem}
+.board{width:100%;height:auto;border-radius:12px;background:#c9a574;box-shadow:inset 0 0 0 8px #8a6a3f,var(--shadow)}.board .cork{fill:#c9a574}.board .polaroid{fill:#fff;stroke:#d9d3c5}.board .pin{fill:#b91c1c;stroke:#7f1212}.board .ptag{fill:#fffbe8;stroke:#c8b77a}
+.board .ptext{font:600 15px var(--ui);fill:#1d2430}.board .num{font:800 16px var(--ui);fill:#fff}.board .numbg{fill:#1d2430}.board .slabel{font:600 13px var(--ui);fill:#1d2430;paint-order:stroke;stroke:#e9d7b4;stroke-width:4px}
+.board .string{fill:none;stroke-width:3;stroke-linecap:round}.board .string.people{stroke:#b4232a}.board .string.event{stroke:#1d4ed8}.board .string.publisher{stroke:#0f766e;stroke-dasharray:9 5}
+.key2{display:flex;flex-wrap:wrap;gap:.3rem 1rem;font:.78rem var(--ui);color:var(--muted)}.key2 i{display:inline-block;width:1.6rem;border-top:3px solid;vertical-align:middle;margin-right:.3rem}.key2 .people{border-color:#b4232a}.key2 .event{border-color:#1d4ed8}.key2 .publisher{border-color:#0f766e;border-top-style:dashed}
+.chip-set{display:flex;flex-wrap:wrap;gap:.4rem}.lk.sm span{min-height:44px;padding:.1rem .7rem}
+@media (max-width:820px){.photo-row{grid-template-columns:minmax(0,1fr)}.photo-row img{max-width:11rem}}

@@ -8,7 +8,7 @@ import re
 import secrets
 from decimal import Decimal, InvalidOperation
 
-from flask import Response, g, redirect, render_template, request
+from flask import Response, abort, g, redirect, render_template, request
 
 from dfot_common import markup
 
@@ -124,6 +124,68 @@ def add_reports(bp, signed_in, core, secure: bool):
 
     add_newsroom(bp, signed_in, api, flash, failed)
 
+    # ---------------- photo journalism ----------------
+    def photos_page(rid, error=None, posted=None, status=200):
+        v, a = api("GET", f"/v1/staff/reports/{rid}"), api("GET", f"/v1/staff/reports/{rid}/album")
+        if posted:
+            for p in a["photos"]:
+                p.update(posted["photos"].get(p["id"], {}))
+            a["info"] = {**a["info"], **posted["info"]}
+        return render_template("staff/report_photos.html", v=v, a=a, tab="photos", error=error, tab_label=TAB_LABEL), status
+
+    @bp.get("/reports/<rid>/photos")
+    @signed_in
+    def report_photos(rid):
+        return photos_page(rid)[0]
+
+    @bp.get("/reports/<rid>/photos/<pid>")
+    @signed_in
+    def report_photo(rid, pid):
+        try:
+            m = api("GET", f"/v1/staff/reports/{rid}/album/{pid}")
+        except Rejected as e:
+            if e.status in (401, 403):
+                raise
+            abort(404)
+        return Response(base64.b64decode(m["data"]), mimetype=m["mime"], headers={"Cache-Control": "private, no-store", "Content-Disposition": "inline"})
+
+    def parse_album(f):
+        photos = {}
+        for i in range(_count(f, "pn", 5)):
+            pid = f.get(f"p{i}_id", "")
+            photos[pid] = {k: f.get(f"p{i}_{k}", "") for k in ("label", "event", "purpose", "people", "caption", "publisher_kind", "publisher_name", "rights", "tier", "claim", "verification", "coi")}
+            photos[pid]["no_people"] = bool(f.get(f"p{i}_no_people"))
+        info = {k: f.get(k, "") for k in ("mission", "key_findings", "connection", "missing_voices", "confidence")}
+        info.update(audiences=_multi(f, "audiences"), no_links=bool(f.get("no_links")))
+        return photos, info
+
+    @bp.post("/reports/<rid>/photos")
+    @signed_in
+    def report_photos_post(rid):
+        f, act = request.form, request.form.get("action", "save")
+        photos, info = parse_album(f)
+        here = f"/staff/reports/{rid}/photos"
+        try:
+            if act.startswith("usecolour-"):                                    # take the colour-psychology caption as the caption
+                a = api("GET", f"/v1/staff/reports/{rid}/album")
+                for p in a["photos"]:
+                    if p["id"] == act[10:] and p["id"] in photos:
+                        photos[p["id"]]["caption"] = p.get("suggested", "")
+            api("PUT", f"/v1/staff/reports/{rid}/album", {"photos": photos, "info": info})
+            up = request.files.get("photo_file")
+            if up and up.filename:
+                api("POST", f"/v1/staff/reports/{rid}/album/photo", {"name": up.filename, "data": base64.b64encode(up.read(700_001)).decode()})
+            if act.startswith("delphoto-"):
+                api("DELETE", f"/v1/staff/reports/{rid}/album/{act[9:]}")
+                return flash(here + "#photos", "Photo removed from the album.")
+            if act == "carry":
+                return flash(here, api("POST", f"/v1/staff/reports/{rid}/album/carry")["message"])
+            return flash(here + ("#photos" if up and up.filename else "#top"), "Album saved.")
+        except Rejected as e:
+            if e.status in (401, 403):
+                raise
+            return photos_page(rid, error=str(e), posted={"photos": photos, "info": {k: v for k, v in info.items() if k != "audiences"}}, status=400)
+
     # ---------------- the case file and the employees ----------------
     @bp.get("/case")
     @signed_in
@@ -177,9 +239,16 @@ def add_reports(bp, signed_in, core, secure: bool):
                   "third": [i for i in items if i["state"] in ("draft", "changes") and i["stage"] == "third"],
                   "conclusion": [i for i in items if i["state"] in ("draft", "changes") and i["stage"] in ("conclusion", "submission")],
                   "decision": [i for i in items if i["state"] in ("submitted", "publishing")], "history": items}
+        try:
+            coedit = [i for i in api("GET", "/v1/staff/reports", params={"scope": "coedit"})["items"]]       # only editors may ask: others get none
+        except Rejected:
+            coedit = None
+        for i in coedit or []:
+            i["stage"] = i.get("stage") or "first"
+        groups["coedit"] = coedit or []
         tab = request.args.get("tab", "create")
         tab = {"develop": "create", "archive": "history"}.get(tab, tab)
-        return render_template("staff/reports.html", tab=tab if tab in groups else "create", groups=groups, archive=[i for i in items if i["state"] == "reviewed"], record=api("GET", "/v1/staff/record"))
+        return render_template("staff/reports.html", tab=tab if tab in groups else "create", groups=groups, coedit=coedit, archive=[i for i in items if i["state"] == "reviewed"], record=api("GET", "/v1/staff/record"))
 
     @bp.post("/reports/<rid>/priority")
     @signed_in
@@ -261,6 +330,9 @@ def add_reports(bp, signed_in, core, secure: bool):
                 if up and up.filename:
                     api("POST", f"/v1/staff/reports/{rid}/media", {"role": role, "name": up.filename, "data": base64.b64encode(up.read(800_001)).decode()})
             here = f"/staff/reports/{rid}" + ("" if tab == "basics" else f"/{tab}")
+            if act == "coedit_commit":
+                msg = api("POST", f"/v1/staff/reports/{rid}/git", {"op": "commit", "message": f.get("message", "").strip() or f.get("preset", "")})["message"]
+                return flash(here, msg)
             if act == "advance":
                 msg = api("POST", f"/v1/staff/reports/{rid}/advance", {"stage": tab, "message": f.get("message", "").strip() or f.get("preset", "")})["message"]
                 return flash(f"/staff/reports/{rid}/{NEXT[tab]}", msg)

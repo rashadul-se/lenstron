@@ -46,6 +46,7 @@ def options() -> dict:
             "competitors": rc.COMPETITORS, "compare": rc.COMPARE_ITEMS, "contrast": rc.CONTRAST_ITEMS, "impact": rc.IMPACT_PERSPECTIVES, "media_theory": rc.MEDIA_THEORIES,
             "crisis_theory": rc.CRISIS_THEORIES, "crim_theory": rc.CRIM_THEORIES, "arg_forms": rc.ARGUMENT_FORMS, "reasoning": rc.REASONING_TYPES, "validity": rc.VALIDITY_TYPES,
             "argument_types": rc.ARGUMENT_TYPES, "scopes": rc.FORMS, "map_modes": rc.MAP_MODES, "media_kinds": rc.MEDIA_URL_KINDS,
+            "photo_purposes": rc.PHOTO_PURPOSES, "publisher_kinds": rc.PUBLISHER_KINDS, "rights": rc.RIGHTS, "source_tiers": rc.SOURCE_TIERS, "claim_types": rc.CLAIM_TYPES, "verification": rc.VERIFICATION, "coi_flags": rc.COI_FLAGS,
             "presets": rc.COMMIT_PRESETS, "hold_reasons": rc.HOLD_REASONS, "decline_reasons": rc.DECLINE_REASONS, "change_notes": rc.CHANGE_NOTES, "reject_notes": rc.REJECT_NOTES}
 
 

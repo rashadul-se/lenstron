@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import inspect
 import logging
+import os
 import re
 import secrets
 from datetime import datetime, timezone
@@ -18,6 +19,8 @@ RID = re.compile(r"^r-[0-9a-f]{10}$")
 HASH = re.compile(r"^[0-9a-f]{40}$")
 MID = re.compile(r"^[0-9a-f]{16}$")
 EDITABLE = ("draft", "changes")
+COEDIT = os.getenv("COEDIT_DRAFTS", "1") != "0"                   # editors may work on drafts in the first and second pass (set 0 to turn off)
+COEDIT_STAGES = ("first", "second")
 MEDIA_LIMITS = {"image": 600_000, "audio": 700_000, "video": 700_000}
 MAX_MEDIA, MAX_MEDIA_TOTAL = 12, 6_000_000
 
@@ -77,6 +80,8 @@ class ReportService:
         self._store, self._news, self._policy = store, news, policy or Policy()
         self.gw = ReportGateway(client)
         self._risk = RiskScorer()
+        self._author: dict = {}
+        self.on_album_purge = None                                # the album listens here: submitting deletes the photos for good
         self.on_submit = None                                     # the newsroom listens here: a submitted report becomes a request
 
     # ---------- access ----------
@@ -84,7 +89,11 @@ class ReportService:
         if not actor or not self._policy.can(actor.get("role", ""), perm):
             raise PermissionError("you do not have permission to do that")
 
-    def load(self, actor: dict, rid: str, write: bool = False) -> dict:
+    def coedit_ok(self, actor: dict, r: dict) -> bool:
+        """An editor may work on someone else's draft while it is in the first or second pass: add, delete, update and modify, but not move it on or submit it."""
+        return bool(COEDIT and self._policy.can(actor.get("role", ""), "decide") and r["state"] in EDITABLE and ((r["head"] or {}).get("stage") or "first") in COEDIT_STAGES)
+
+    def load(self, actor: dict, rid: str, write: bool = False, coedit: bool = False) -> dict:
         self._need(actor, "report")
         if not RID.match(rid or ""):
             raise PolicyError("no such report")
@@ -92,12 +101,13 @@ class ReportService:
         if not r:
             raise PolicyError("no such report")
         owner = r["owner"] == actor["uid"]
+        shared = not owner and self.coedit_ok(actor, r)
         if write:
-            if not owner:
-                raise PermissionError("only the reporter can change this report")
+            if not owner and not (coedit and shared):
+                raise PermissionError("only the reporter can change this report" + (" (editors can edit drafts in the first and second pass)" if self._policy.can(actor["role"], "decide") else ""))
             if r["state"] not in EDITABLE:
                 raise PolicyError(f"a {r['state']} report cannot be changed")
-        elif not owner and not (self._policy.can(actor["role"], "decide") and r["state"] != "draft"):
+        elif not owner and not shared and not (self._policy.can(actor["role"], "decide") and r["state"] != "draft"):
             raise PermissionError("you do not have permission to see this report")
         r["refs"] = r.get("refs", [])
         r["work"] = reportdoc.upgrade(r["work"]) if r.get("work") else r["work"]
@@ -166,6 +176,9 @@ class ReportService:
         if scope == "desk":
             self._need(actor, "decide")
             params = {"states": "submitted"}
+        elif scope == "coedit":
+            self._need(actor, "decide")
+            params = {"states": "draft,changes"}
         elif scope == "decided":
             self._need(actor, "decide")
             params = {"states": "reviewed,rejected"}
@@ -174,6 +187,8 @@ class ReportService:
             if scope == "archive":
                 params["states"] = "reviewed,rejected"
         items = self.gw.call("GET", "/v1/reports", params=params | {"limit": 100})["items"]
+        if scope == "coedit":
+            items = [i for i in items if i["owner"] != actor["uid"] and COEDIT and ((i["head"] or {}).get("stage") or "first") in COEDIT_STAGES]
         return [{"id": i["id"], "title": (i["head"] or {}).get("title", ""), "author": (i["head"] or {}).get("author", ""), "state": i["state"], "branch": i["branch"],
                  "updated": i["updated"], "impression": i["impression"], "owner": i["owner"], "section": (i["head"] or {}).get("section", ""), **{k: (i["head"] or {}).get(k) for k in ("stage", "sources", "cards", "risk", "priority", "last", "location", "slug", "decision")}} for i in items]
 
@@ -190,6 +205,7 @@ class ReportService:
 
     def view(self, actor: dict, rid: str) -> dict:
         r = self.load(actor, rid)
+        mine = r["owner"] == actor["uid"]
         commits = {c["hash"]: c for c in self.gw.commits(rid)}
         branches, head = self.refs(r, "branch"), self.refs(r, "branch").get(r["branch"])
         _, head_doc = self._head_doc(r)
@@ -208,7 +224,7 @@ class ReportService:
                 "changes": gitlike.diff(head_doc, work) if head_doc is not None else [], "media": self.gw.call("GET", f"/v1/reports/{rid}/media")["items"],
                 "reasoning": res, "reasoning_verdict": reasoning.verdict(res), "stages": stages.open_tabs(work), "gate": {k: stages.gate(work, k) for k in stages.ORDER},
                 "citations": citations.match(work, public=True), "problems": stages.submission_problems(work), "desk_notes": (r["meta"].get("desk") or {}).get("notes", "") if r["state"] == "changes" else "",
-                "impression": r["impression"], "archive": r["meta"].get("archive"), "payout_requested": bool(work["requests"]["payout"])}
+                "impression": r["impression"], "archive": r["meta"].get("archive"), "mine": mine, "coedit": not mine and self.coedit_ok(actor, r), "payout_requested": bool(work["requests"]["payout"])}
 
     # ---------- working copy ----------
     def save_work(self, actor: dict, rid: str, raw: dict) -> dict:
@@ -222,7 +238,9 @@ class ReportService:
 
     def save_stage(self, actor: dict, rid: str, stage: str, data: dict) -> dict:
         """Saves only the part of the report that one tab owns, so tabs never overwrite each other's work."""
-        r = self.load(actor, rid, write=True)
+        r = self.load(actor, rid, write=True, coedit=True)
+        if r["owner"] != actor["uid"]:
+            self._audit(actor, "report.coedit", rid)
         if stage not in self.OWNED or not isinstance(data, dict):
             raise PolicyError("unknown tab")
         doc = self._clean({**r["work"], **{k: v for k, v in data.items() if k in self.OWNED[stage]}}, rid)
@@ -262,7 +280,7 @@ class ReportService:
 
     # ---------- git operations ----------
     def git(self, actor: dict, rid: str, op: str, **a) -> str:
-        r = self.load(actor, rid, write=True)
+        r = self.load(actor, rid, write=True, coedit=(op == "commit"))
         fn = getattr(self, f"_op_{op}", None)
         if not fn:
             raise PolicyError("unknown command")
@@ -278,6 +296,7 @@ class ReportService:
         return name
 
     def _make_commit(self, actor, r, doc, message, parent, parent2=None) -> str:
+        self._author = {"name": actor.get("name", "")}
         at = now()
         h = gitlike.commit_hash(doc, parent, parent2, actor["uid"], at, message)
         self.gw.call("POST", f"/v1/reports/{r['id']}/commits", {"hash": h, "parent": parent, "parent2": parent2, "author": actor["uid"], "at": at, "message": message,
@@ -300,7 +319,7 @@ class ReportService:
             result = vetting.verdict(len(hashes), matches, doc, others)
             self.gw.call("POST", "/v1/shingles/add", {"rid": r["id"], "hashes": hashes})
             vet = {**(r["meta"].get("vet") or {}), commit: result}
-            self._meta(r, vet=dict(list(vet.items())[-200:]))
+            self._meta(r, vet=dict(list(vet.items())[-200:]), by=dict(list({**(r["meta"].get("by") or {}), commit: self._author.get("name", "")}.items())[-300:]))
         except Exception:                                                  # vetting is a safeguard, not a gate on writing
             logging.getLogger("reports").exception("could not vet commit %s", commit)
 
@@ -331,6 +350,8 @@ class ReportService:
             raise PolicyError("describe the change in a commit message (3 to 500 characters)")
         head, head_doc = self._head_doc(r)
         work, merging = r["work"], r["meta"].get("merging")
+        if r["owner"] != actor["uid"]:
+            message = f"[Edited by {actor['name']}] {message}"[:500]
         if merging and merging["conflicts"]:
             raise PolicyError("resolve every merge conflict first (choose ours, theirs or keep your edit)")
         if head_doc is not None and work == head_doc and not merging:
@@ -479,7 +500,7 @@ class ReportService:
                 labels.setdefault(h, []).append(prefix + n)
         vet = r["meta"].get("vet") or {}
         mine = self._policy.can(actor["role"], "decide") or r["owner"] == actor["uid"]
-        return [{**commits[h], "short": h[:8], "refs": labels.get(h, []), "merge": bool(commits[h]["parent2"]), "vet": self._vet_view(vet.get(h), actor, mine)} for h in gitlike.ancestors(commits, start)]
+        return [{**commits[h], "short": h[:8], "refs": labels.get(h, []), "merge": bool(commits[h]["parent2"]), "by": (r["meta"].get("by") or {}).get(h, ""), "vet": self._vet_view(vet.get(h), actor, mine)} for h in gitlike.ancestors(commits, start)]
 
     def _vet_view(self, v: dict | None, actor: dict, show: bool) -> dict | None:
         """Reporters see the tag and the overlap; other people's drafts are named only to editors, and only once they are submitted."""
@@ -521,7 +542,7 @@ class ReportService:
 
     # ---------- media ----------
     def add_media(self, actor: dict, rid: str, role: str, name: str, raw: bytes) -> str:
-        r = self.load(actor, rid, write=True)
+        r = self.load(actor, rid, write=True, coedit=True)
         if role not in ("key_image", "key_wave", "support"):
             raise PolicyError("unknown file role")
         kind, mime = sniff(raw)
@@ -576,11 +597,12 @@ class ReportService:
         self._audit(actor, "report.submit", rid)
         if self.on_submit:
             self.on_submit(r, head_doc, subs[-1])
-        return "Submitted to the Decision tab."
+        purged = self.on_album_purge(r) if self.on_album_purge else 0
+        return "Submitted to the Decision tab." + (f" The photo album ({purged} photo{'s' if purged != 1 else ''}) was deleted permanently." if purged else "")
 
     def add_card(self, actor: dict, rid: str, card: dict) -> int:
         """Appends an accountability card (for example from an investigation) to the working copy."""
-        r = self.load(actor, rid, write=True)
+        r = self.load(actor, rid, write=True, coedit=True)
         work = r["work"]
         cards = [c for c in work["cards"] if any(c[k] for k in ("title", "evidence", "url", "category", "summary"))]
         cards.append({**reportdoc.blank_card(), **{k: card.get(k, "") for k in ("title", "category", "url", "evidence", "summary")}})

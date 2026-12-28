@@ -13,6 +13,7 @@ from .domain.policy import PolicyError
 from .domain.risk import RiskScorer
 from .domain.clock import NewsroomClock
 from .investigator import Investigator
+from .album_service import AlbumService
 from .casefile_service import CaseFileService
 from .newsroom_service import KINDS, NewsroomService
 from .pulse_service import PulseService
@@ -25,8 +26,8 @@ def register(app, client, store, news, staff):
     inv, scorer = Investigator(news, os.getenv("LEAN_LEXICON", "")), RiskScorer()
     clock = NewsroomClock(os.getenv("NEWSROOM_TZ", "Asia/Dhaka"), os.getenv("NEWSROOM_OPEN", "18:00"), os.getenv("NEWSROOM_CLOSE", "01:00"))
     nr = NewsroomService(rs, ds, clock, enforce=os.getenv("NEWSROOM_ENFORCE", "1") != "0")
-    cf, pu = CaseFileService(rs, nr), PulseService(rs, nr)
-    app.extensions["reports"] = {"reports": rs, "decision": ds, "newsroom": nr, "casefile": cf, "pulse": pu}
+    cf, pu, ab = CaseFileService(rs, nr), PulseService(rs, nr), AlbumService(rs)
+    app.extensions["reports"] = {"reports": rs, "decision": ds, "newsroom": nr, "casefile": cf, "pulse": pu, "album": ab}
 
     def body() -> dict:
         d = request.get_json(silent=True, force=True)
@@ -267,3 +268,42 @@ def register(app, client, store, news, staff):
     @app.post("/v1/public/views")
     def public_views():
         return jsonify(stored=pu.record_views(body().get("counts")))
+
+    # ---- the photo-journalism album ----
+    @app.get("/v1/staff/reports/<rid>/album")
+    @staff
+    def album_view(rid):
+        return jsonify(ab.view(g.actor, rid))
+
+    @app.post("/v1/staff/reports/<rid>/album/photo")
+    @staff
+    def album_add(rid):
+        d = body()
+        try:
+            raw = base64.b64decode(str(d.get("data", "")), validate=True)
+        except (binascii.Error, ValueError):
+            raise PolicyError("the picture could not be read") from None
+        return jsonify(id=ab.add(g.actor, rid, str(d.get("name", "")), raw)), 201
+
+    @app.put("/v1/staff/reports/<rid>/album")
+    @staff
+    def album_update(rid):
+        d = body()
+        ab.update(g.actor, rid, d.get("photos"), d.get("info"))
+        return jsonify(ok=True)
+
+    @app.post("/v1/staff/reports/<rid>/album/carry")
+    @staff
+    def album_carry(rid):
+        return jsonify(message=ab.carry(g.actor, rid))
+
+    @app.get("/v1/staff/reports/<rid>/album/<pid>")
+    @staff
+    def album_image(rid, pid):
+        return jsonify(ab.image(g.actor, rid, pid))
+
+    @app.delete("/v1/staff/reports/<rid>/album/<pid>")
+    @staff
+    def album_remove(rid, pid):
+        ab.remove(g.actor, rid, pid)
+        return jsonify(ok=True)

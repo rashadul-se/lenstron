@@ -14,10 +14,11 @@ enforces (owner only, clean working copy before switching branch, fast-forward-o
     python scripts/report_cli.py checkout|merge|resolve|revert|tag|push|discard|log|diff|status|submit ...
     python scripts/report_cli.py investigate r-1a2b3c4d5e "The ministry says 4,000 families were moved" [--url https://...]
 Editors also have:  queue | pack RID | decide RID publish|changes|reject --notes "..." [--override "reason"]
-                    pulse | employees | case ID | faces ID | clock | requests | nr-pull|nr-push|nr-publish|nr-hold|nr-release QID | analytics --period month --view published"""
+                    coedit | pulse | employees | case ID | faces ID | clock | requests | nr-pull|nr-push|nr-publish|nr-hold|nr-release QID | analytics --period month --view published"""
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import sys
@@ -97,6 +98,10 @@ def build_parser() -> argparse.ArgumentParser:
     cmd("nr-hold", ("qid", {}), ("-m", {"dest": "reason", "required": True}), help="editors: put a request on hold with a reason")
     cmd("analytics", ("--period", {"default": "day", "choices": ["day", "month", "quarter", "year"]}), ("--view", {"default": "all", "choices": ["all", "request", "response", "published"]}),
         ("--since", {"default": ""}), ("--until", {"default": ""}), help="editors: requests, responses and publications by period")
+    cmd("album", rid, help="the photo album: photos, colour captions, and the milestones met")
+    cmd("photo", rid, ("file", {"help": "a JPEG, PNG or WebP picture (up to 600 KB)"}), help="add a photo to the album (camera and location data are removed)")
+    cmd("album-carry", rid, help="add the album's findings to the report text (words only; the photos stay in the album)")
+    cmd("coedit", help="editors: drafts in the first and second pass that you can co-edit")
     cmd("pulse", help="editors: the impression score and the number of readers")
     cmd("employees", ("--category", {"default": ""}), ("--sort", {"default": "score", "choices": ["score", "contribution", "payout", "reports"]}), help="editors: each reporter's performance, reports and payout")
     cmd("case", ("id", {"help": "a case number (r-...) or a request token (q-...)"}), help="the historical log of a case with its final result")
@@ -204,6 +209,24 @@ def run(args, api: Api) -> int:
         d = api("GET", "/v1/staff/newsroom/analytics", params={k: v for k, v in (("period", args.period), ("view", args.view), ("since", args.since), ("until", args.until)) if v})
         rows = [[r["period"], *[f"{bar(r[c], d['max'], 8)} {r[c]}" for c in d["columns"]]] for r in d["rows"]]
         print(table(["period", *d["columns"]], [*rows, ["total", *[d["totals"][c] for c in d["columns"]]]], f"Analytics by {d['period']}"))
+    elif c == "album":
+        a = api("GET", base + "/album")
+        m = a["milestones"]
+        print(heading(f"Photo album: {m['done']} of {m['total']} milestones met (pass {a['pass']} of 3)", "ok" if m["done"] == m["total"] else "brand") + "  " + bar(m["done"], m["total"], 18))
+        if a.get("purged"):
+            print(paint(f"Deleted permanently on submission ({a['purged']['photos']} photos).", "muted"))
+        print(table(["#", "Label", "Event", "Rights", "Check", "Colour reading"], [[p["n"], p["label"], p["event"], p["rights"], p["verification"], p.get("suggested", "")] for p in a["photos"]], "Photos (at most five)"))
+        print(table(["Pass", "Milestone", "Done"], [[i["pass"], i["label"], paint("yes", "ok") if i["done"] else paint("no", "muted")] for i in m["items"]], "Milestones"))
+        for cn in a["board"]["connections"]:
+            print("  string:", cn["text"])
+    elif c == "photo":
+        data = Path(args.file).read_bytes()
+        print(api("POST", base + "/album/photo", {"name": Path(args.file).name, "data": base64.b64encode(data).decode()})["id"])
+    elif c == "album-carry":
+        print(api("POST", base + "/album/carry")["message"])
+    elif c == "coedit":
+        rows = api("GET", "/v1/staff/reports", params={"scope": "coedit"})["items"]
+        print(table(["Case", "Pass", "Reporter", "Title"], [[i["id"], i.get("stage") or "first", i["author"], i["title"]] for i in rows], "Open for co-editing"))
     elif c == "pulse":
         p = api("GET", "/v1/staff/pulse")
         print(heading(f"Impression score {p['score'] if p['score'] is not None else '-'}  {p['band']}", "ok" if (p["score"] or 0) >= 70 else "warn") + f"\n{p['note']}")

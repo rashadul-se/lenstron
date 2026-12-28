@@ -54,3 +54,16 @@ CHANGE_NOTES = ("Add a second named source for the key claim.", "Reduce loaded l
                 "Shorten and tighten the first paragraph.")
 REJECT_NOTES = ("The key claim could not be verified after the source checks.", "Substantial overlap with another report without credit.", "The legal risk is too high to publish.",
                 "The story is not ready and the reporter has not answered the editors' requests.")
+
+# photo journalism: the album's choices. The vocabulary follows standard investigative practice: source tiers, fact / allegation / inference, confidence levels,
+# conflict-of-interest flags and chain of custody.
+PHOTO_PURPOSES = ("Document an event", "Show a person", "Show a place", "Evidence of an act", "Illustrate data or a document", "Portrait of a source", "Context and atmosphere")
+PUBLISHER_KINDS = ("Taken by the reporter", "News outlet", "Wire agency", "Government release", "Company or NGO release", "Social media user", "Unknown")
+RIGHTS = ("Own work", "Licensed", "Public domain or Creative Commons", "Permission requested", "Unknown: do not publish")
+SOURCE_TIERS = ("Primary: taken by the reporter or an eyewitness", "Secondary: published by a news outlet or agency", "Tertiary: stock or a reproduction")
+CLAIM_TYPES = ("Verified fact", "Attributed allegation", "Analytical inference")
+VERIFICATION = ("Not checked yet", "Checked with an independent source", "Disputed")
+COI_FLAGS = ("No stake known", "The publisher has a stake", "Unknown")
+AUDIENCES = ("General public", "Local residents", "Affected families", "Policy makers", "Regulators", "Industry", "Researchers", "Donors and funders", "Other journalists")
+CONFIDENCE = ("High", "Moderate", "Low")
+PHOTO_LIMIT = 5

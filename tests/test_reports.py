@@ -184,15 +184,20 @@ def test_merge_conflicts_are_resolved_per_field_and_make_a_two_parent_commit():
     assert log[0]["merge"] and log[0]["parent2"] and "Alt version" in rs.view(rep, rid)["work"]["key_text"]
 
 
-def test_only_the_owner_edits_and_editors_see_only_submitted_reports():
+def test_drafts_are_private_to_other_reporters_and_only_editors_may_co_edit_early_passes():
     sa, ca, wa, svc, who = people()
     rs = svc["reports"]
     rid = rs.create(who["rep"], "Flood relief delays in the delta")
-    for other in (who["rep2"], who["ed"], who["admin"]):
+    with pytest.raises(PermissionError):
+        rs.view(who["rep2"], rid)                                                      # another reporter never sees a draft
+    with pytest.raises(PermissionError):
+        rs.git(who["rep2"], rid, "commit", message="hijack")
+    for editor in (who["ed"], who["admin"]):
+        assert rs.view(editor, rid)["coedit"]                                          # editors can see and co-edit a first-pass draft
         with pytest.raises(PermissionError):
-            rs.view(other, rid)                                                        # drafts are private
+            rs.git(editor, rid, "tag", name="mine")                                    # but not branch, tag, merge, push or restore
         with pytest.raises(PermissionError):
-            rs.git(other, rid, "commit", message="hijack")
+            rs.submit(editor, rid)
     with pytest.raises(PermissionError):
         rs.create({"role": "reader", "uid": 99, "name": "r"}, "A reader title")
     with pytest.raises(PolicyError):
